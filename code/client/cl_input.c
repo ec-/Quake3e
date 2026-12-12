@@ -198,6 +198,13 @@ static float CL_KeyState( kbutton_t *key ) {
 	key->msec = 0;
 
 	if ( key->active ) {
+		// First verify we can do math here: if real frame time is 0ms, then
+		// we're out of precision and calculating fraction of 0 is invalid move.
+		// frame_msec is clamped to 1ms minimum, so we can't use it here.
+		if ( com_frameTime == key->downtime ) {
+			return 1;
+		}
+
 		// still down
 		if ( !key->downtime ) {
 			msec = com_frameTime;
