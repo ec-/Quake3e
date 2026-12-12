@@ -212,6 +212,7 @@ typedef struct client_s {
 	// buffer them into this queue, and hand them out to netchan as needed
 	netchan_buffer_t *netchan_start_queue;
 	netchan_buffer_t **netchan_end_queue;
+	int				netchan_queue_len;
 
 	int				oldServerTime;
 	qboolean		csUpdated[MAX_CONFIGSTRINGS];
@@ -220,6 +221,7 @@ typedef struct client_s {
 	// flood protection
 	rateLimit_t		cmd_rate;
 	rateLimit_t		info_rate;
+	rateLimit_t		dl_rate;
 	rateLimit_t		gamestate_rate;
 
 	// client can decode long strings
