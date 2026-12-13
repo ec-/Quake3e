@@ -1343,6 +1343,7 @@ const char *Sys_Pwd( void );
 const char *Sys_DefaultBasePath( void );
 const char *Sys_DefaultHomePath( void );
 const char *Sys_SteamPath( void );
+const char *Sys_GogPath( void );
 
 #ifdef __APPLE__
 char    *Sys_DefaultAppPath( void );
