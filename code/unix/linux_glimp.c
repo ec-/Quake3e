@@ -2155,6 +2155,17 @@ char *Sys_GetClipboardData( void )
 
 /*
 =================
+Sys_SetClipboardData
+=================
+*/
+void Sys_SetClipboardData( const char *text )
+{
+	// TODO: implement
+}
+
+
+/*
+=================
 Sys_SetClipboardBitmap
 =================
 */
