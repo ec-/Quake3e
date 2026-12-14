@@ -1,6 +1,6 @@
 CMAKE_MINIMUM_REQUIRED(VERSION 3.12)
 
-PROJECT(quake3e)
+PROJECT(quake3e C ASM)
 
 SET(CNAME "quake3e")
 SET(DNAME "quake3e.ded")
@@ -80,6 +80,17 @@ ENDIF()
 
 # client + cURL
 AUX_SOURCE_DIRECTORY(code/client CLIENT_SRCS)
+# x86_64 sound-mix assembly.  Mirrors the Makefile's DO_AS rule, which assembles
+# code/asm/*.s with "-x assembler-with-cpp -DELF" so the C() symbol-naming macros
+# inside those files expand correctly.  The CMake build previously omitted these
+# files entirely, leaving S_WriteLinearBlastStereo16_SSE_x64 undefined.
+IF(CMAKE_SYSTEM_PROCESSOR MATCHES x86_64|AMD64 AND NOT WIN32)
+	list(APPEND CLIENT_SRCS code/asm/snd_mix_x86_64.s)
+	set_source_files_properties(code/asm/snd_mix_x86_64.s PROPERTIES
+		COMPILE_OPTIONS "-x;assembler-with-cpp"
+		COMPILE_DEFINITIONS "ELF")
+ENDIF()
+
 IF(NOT USE_CURL)
 	list(REMOVE_ITEM CLIENT_SRCS code/client/cl_curl.c)
 ENDIF()
@@ -114,9 +125,16 @@ IF(USE_RENDERER_DLOPEN)
 
 	ADD_LIBRARY(${RENDERER_PREFIX}_opengl${RENDEXT} SHARED ${RENDERER_GL_SRCS} ${RENDERER_COMMON_SRCS} ${AUX_SRCS})
 	TARGET_COMPILE_DEFINITIONS(${RENDERER_PREFIX}_opengl${RENDEXT} PRIVATE USE_RENDERER_DLOPEN)
+	# glibc 2.4x no longer pulls libm in implicitly for shared objects; the
+	# renderer references libm functions, so link it explicitly or the .so
+	# fails to load with version-lookup errors.
+	TARGET_LINK_LIBRARIES(${RENDERER_PREFIX}_opengl${RENDEXT} PRIVATE m)
+
 	SET_TARGET_PROPERTIES(${RENDERER_PREFIX}_opengl${RENDEXT} PROPERTIES PREFIX "")
 
 	ADD_LIBRARY(${RENDERER_PREFIX}_vulkan${RENDEXT} SHARED ${RENDERER_VK_SRCS} ${RENDERER_COMMON_SRCS} ${AUX_SRCS})
+	TARGET_LINK_LIBRARIES(${RENDERER_PREFIX}_vulkan${RENDEXT} PRIVATE m)
+
 	TARGET_COMPILE_DEFINITIONS(${RENDERER_PREFIX}_vulkan${RENDEXT} PRIVATE USE_RENDERER_DLOPEN)
 	SET_TARGET_PROPERTIES(${RENDERER_PREFIX}_vulkan${RENDEXT} PROPERTIES PREFIX "")
 ELSE()
