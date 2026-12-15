@@ -441,6 +441,18 @@ const char *Sys_SteamPath( void )
 
 
 /*
+================
+Sys_GogPath
+================
+*/
+const char *Sys_GogPath( void )
+{
+	static char gogPath[ MAX_OSPATH ];
+	return gogPath;
+}
+
+
+/*
 =================
 Sys_ShowConsole
 =================

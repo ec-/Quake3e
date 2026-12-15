@@ -208,6 +208,57 @@ const char *Sys_SteamPath( void )
 
 /*
 ================
+Sys_GogPath
+================
+*/
+const char *Sys_GogPath( void )
+{
+	static TCHAR gogPath[ MAX_OSPATH ]; // will be converted from TCHAR to ANSI
+	static const char *const gogSubKeys[] = {
+		"SOFTWARE\\GOG.com\\Games\\1441704920", // Quake III Arena
+		"SOFTWARE\\GOG.com\\Games\\1441705056"  // Quake III: Team Arena
+	};
+	HKEY gogRegKey;
+	DWORD pathLen;
+	int i;
+
+	if ( gogPath[0] )
+		return (const char*)gogPath;
+
+	for ( i = 0; i < ARRAY_LEN( gogSubKeys ); i++ )
+	{
+		if ( RegOpenKeyEx( HKEY_LOCAL_MACHINE, AtoW( gogSubKeys[i] ), 0, KEY_QUERY_VALUE | KEY_WOW64_32KEY, &gogRegKey ) == ERROR_SUCCESS )
+		{
+			pathLen = sizeof( gogPath );
+			if ( RegQueryValueEx( gogRegKey, AtoW( "path" ), NULL, NULL, (LPBYTE)gogPath, &pathLen ) != ERROR_SUCCESS )
+			{
+				pathLen = sizeof( gogPath );
+				if ( RegQueryValueEx( gogRegKey, AtoW( "PATH" ), NULL, NULL, (LPBYTE)gogPath, &pathLen ) != ERROR_SUCCESS )
+					gogPath[0] = '\0';
+			}
+
+			RegCloseKey( gogRegKey );
+
+			if ( gogPath[0] )
+			{
+				if ( pathLen == sizeof( gogPath ) )
+					pathLen--;
+
+				*( ((char*)gogPath) + pathLen ) = '\0';
+#ifdef UNICODE
+				strcpy( (char*)gogPath, WtoA( gogPath ) );
+#endif
+				break;
+			}
+		}
+	}
+
+	return (const char*)gogPath;
+}
+
+
+/*
+================
 Sys_SetAffinityMask
 ================
 */
