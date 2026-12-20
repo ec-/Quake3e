@@ -270,7 +270,7 @@ static qboolean setup_ALSA( smode_t mode )
 	snd_pcm_hw_params_t *hwparams;
 	snd_pcm_sw_params_t *swparams;
 	unsigned int speed, rrate;
-	int err, dir, bps, channels;
+	int err, dir = 0, bps, channels;
 	qboolean use_mmap;
 	int i;
 
@@ -279,6 +279,7 @@ static qboolean setup_ALSA( smode_t mode )
 		return qtrue;
 	}
 
+	handle = NULL;
 	alsa_used = qfalse;
 	snd_async = qfalse;
 	use_mmap = qfalse;
@@ -629,7 +630,23 @@ static qboolean setup_ALSA( smode_t mode )
 	return qtrue;
 
 __fail:
-	_snd_pcm_close( handle );
+	if ( snd_inited )
+	{
+		snd_inited = qfalse;
+#ifdef USE_SPINLOCK
+		_pthread_spin_destroy( &lock );
+#else
+		_pthread_mutex_destroy( &mutex );
+#endif
+	}
+	if ( handle != NULL )
+	{
+#ifndef USE_ALSA_STATIC
+		if ( _snd_pcm_close != NULL )
+#endif
+			_snd_pcm_close( handle );
+		handle = NULL;
+	}
 	UnloadLibs();
 	alsa_used = qfalse;
 	return qfalse;
@@ -677,6 +694,7 @@ void SNDDMA_Shutdown( void )
 	snd_inited = qfalse;
 
 	_snd_pcm_close( handle );
+	handle = NULL;
 
 #ifdef USE_SPINLOCK
 	_pthread_spin_destroy( &lock );
@@ -734,7 +752,7 @@ static int xrun_recovery( snd_pcm_t *handle, int err )
 		while ( ( err = _snd_pcm_resume( handle ) ) == -EAGAIN )
 		{
 			nanosleep( &req, NULL );
-			if ( tries++ < 16 )
+			if ( tries++ >= 16 )
 			{
 				break;
 			}
@@ -891,13 +909,13 @@ static void *thread_proc_mmap( void *arg )
 			{
 				fprintf( stderr, "MMAP begin error: %s\n",
 					_snd_strerror( err ) );
-#ifdef USE_SPINLOCK
-				_pthread_spin_unlock( &lock );
-#else
-				_pthread_mutex_unlock( &mutex );
-#endif
-				continue;
 			}
+#ifdef USE_SPINLOCK
+			_pthread_spin_unlock( &lock );
+#else
+			_pthread_mutex_unlock( &mutex );
+#endif
+			continue;
 		}
 
 		addr = areas[0].addr;
@@ -1115,7 +1133,7 @@ static void async_proc( snd_async_handler_t *ahandler )
 #include "../qcommon/q_shared.h"
 
 static qboolean snd_inited = qfalse;
-static int audio_fd;
+static int audio_fd = -1;
 static int map_size;
 
 static cvar_t *snddevice;
@@ -1154,7 +1172,7 @@ qboolean SNDDMA_Init( void )
 	map_size = 0;
 
 	// open /dev/dsp, confirm capability to mmap, and get size of dma buffer
-	if (!audio_fd) {
+	if (audio_fd < 0) {
 		audio_fd = open(snddevice->string, O_RDWR);
 
 		if (audio_fd < 0) {
@@ -1168,12 +1186,14 @@ qboolean SNDDMA_Init( void )
 		perror(snddevice->string);
 		Com_Printf("Sound driver too old\n");
 		close(audio_fd);
+		audio_fd = -1;
 		return qfalse;
 	}
 
 	if (!(caps & DSP_CAP_TRIGGER) || !(caps & DSP_CAP_MMAP)) {
 		Com_Printf("Sorry but your soundcard can't do this\n");
 		close(audio_fd);
+		audio_fd = -1;
 		return qfalse;
 	}
 
@@ -1191,10 +1211,13 @@ qboolean SNDDMA_Init( void )
 
 	dma.speed = (int)sndspeed->value;
 	if (!dma.speed) {
-		for (i=0 ; i<sizeof(tryrates)/4 ; i++)
+		for (i=0 ; i<(int)ARRAY_LEN(tryrates) ; i++)
 			if (!ioctl(audio_fd, SNDCTL_DSP_SPEED, &tryrates[i])) 
 				break;
-		dma.speed = tryrates[i];
+		if (i == (int)ARRAY_LEN(tryrates))
+			dma.speed = 22050;
+		else
+			dma.speed = tryrates[i];
 	}
 
 	dma.channels = (int)sndchannels->value;
@@ -1211,6 +1234,7 @@ qboolean SNDDMA_Init( void )
 		perror(snddevice->string);
 		Com_Printf("Could not set %s to stereo=%d", snddevice->string, dma.channels);
 		close(audio_fd);
+		audio_fd = -1;
 		return qfalse;
 	}
 
@@ -1224,6 +1248,7 @@ qboolean SNDDMA_Init( void )
 		perror(snddevice->string);
 		Com_Printf("Could not set %s speed to %d", snddevice->string, dma.speed);
 		close(audio_fd);
+		audio_fd = -1;
 		return qfalse;
 	}
 
@@ -1234,6 +1259,7 @@ qboolean SNDDMA_Init( void )
 			perror(snddevice->string);
 			Com_Printf("Could not support 16-bit data.  Try 8-bit.\n");
 			close(audio_fd);
+			audio_fd = -1;
 			return qfalse;
 		}
 	} else if (dma.samplebits == 8) {
@@ -1243,12 +1269,14 @@ qboolean SNDDMA_Init( void )
 			perror(snddevice->string);
 			Com_Printf("Could not support 8-bit data.\n");
 			close(audio_fd);
+			audio_fd = -1;
 			return qfalse;
 		}
 	} else {
 		perror(snddevice->string);
 		Com_Printf("%d-bit sound not supported.", dma.samplebits);
 		close(audio_fd);
+		audio_fd = -1;
 		return qfalse;
 	}
 
@@ -1256,6 +1284,7 @@ qboolean SNDDMA_Init( void )
 		perror("GETOSPACE");
 		Com_Printf("Um, can't do GETOSPACE?\n");
 		close(audio_fd);
+		audio_fd = -1;
 		return qfalse;
 	}
 
@@ -1287,6 +1316,7 @@ qboolean SNDDMA_Init( void )
 		Com_Printf("Could not mmap %s\n", snddevice->string);
 		dma.buffer = NULL;
 		close(audio_fd);
+		audio_fd = -1;
 		return qfalse;
 	}
 
@@ -1297,7 +1327,9 @@ qboolean SNDDMA_Init( void )
 		perror(snddevice->string);
 		Com_Printf("Could not toggle.\n");
 		munmap(dma.buffer, map_size);
+		dma.buffer = NULL;
 		close(audio_fd);
+		audio_fd = -1;
 		return qfalse;
 	}
 
@@ -1307,7 +1339,9 @@ qboolean SNDDMA_Init( void )
 		perror(snddevice->string);
 		Com_Printf("Could not toggle.\n");
 		munmap(dma.buffer, map_size);
+		dma.buffer = NULL;
 		close(audio_fd);
+		audio_fd = -1;
 		return qfalse;
 	}
 
@@ -1328,6 +1362,7 @@ int SNDDMA_GetDMAPos( void )
 		perror(snddevice->string);
 		Com_Printf("Uh, sound dead.\n");
 		close(audio_fd);
+		audio_fd = -1;
 		snd_inited = qfalse;
 		return 0;
 	}
@@ -1344,10 +1379,10 @@ void SNDDMA_Shutdown( void )
 		dma.buffer = NULL;
 	}
 
-	if (audio_fd)
+	if (audio_fd >= 0)
 	{
 		close(audio_fd);
-		audio_fd = 0;
+		audio_fd = -1;
 	}
 
 	snd_inited = qfalse;
