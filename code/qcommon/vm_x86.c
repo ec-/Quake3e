@@ -2450,18 +2450,25 @@ static void EmitBCPYFunc( vm_t *vm )
 	{
 		mov_rx_imm32( R_EAX, vm->dataMask );	// mov eax, datamask
 
-		emit_and_rx( R_ESI, R_EAX );			// and esi, eax
-		emit_and_rx( R_EDI, R_EAX );			// and edi, eax
+		emit_and_rx( R_ESI, R_EAX );			// and esi, eax (src &= dataMask)
+		emit_and_rx( R_EDI, R_EAX );			// and edi, eax (dst &= dataMask)
 
-		emit_lea_base_index( R_EDX, R_ESI, R_ECX ); // lea edx, [esi + ecx]
-		emit_and_rx( R_EDX, R_EAX );			// and edx, eax - apply data mask
-		emit_sub_rx( R_EDX, R_ESI );			// sub edx, esi - source-adjusted counter
+		mov_rx_imm32( R_EAX, vm->dataMask + 1 ); // mov eax, dataLength
 
-		emit_add_rx( R_EDX, R_EDI );			// add edx, edi
-		emit_and_rx( R_EDX, R_EAX );			// and edx, eax - apply data mask
-		emit_sub_rx( R_EDX, R_EDI );			// sub edx, edi - destination-adjusted counter
-		emit_mov_rx( R_ECX, R_EDX );			// mov ecx, edx
+		emit_mov_rx( R_EDX, R_EAX );			// mov edx, dataLength
+		emit_sub_rx( R_EDX, R_ESI );			// sub edx, esi (maxSrc = dataLength - src)
+		emit_cmp_rx( R_ECX, R_EDX );			// cmp ecx, edx
+		EmitString( "76 02" );					// jbe +2
+		emit_mov_rx( R_ECX, R_EDX );			// mov ecx, edx (2 bytes: 89 D1)
+
+		emit_mov_rx( R_EDX, R_EAX );			// mov edx, dataLength
+		emit_sub_rx( R_EDX, R_EDI );			// sub edx, edi (maxDst = dataLength - dst)
+		emit_cmp_rx( R_ECX, R_EDX );			// cmp ecx, edx
+		EmitString( "76 02" );					// jbe +2
+		emit_mov_rx( R_ECX, R_EDX );			// mov ecx, edx (2 bytes: 89 D1)
 	}
+
+	emit_shr_rx_imm( R_ECX, 2 );				// shr ecx, 2 (bytes -> dwords)
 
 	emit_add_rx( R_ESI | R_REX, R_EBX );	// add rsi, rbx
 	emit_add_rx( R_EDI | R_REX, R_EBX );	// add rdi, rbx
@@ -4095,7 +4102,7 @@ __compile:
 				rx[0] = load_rx_opstack( R_EDX | FORCED ); dec_opstack(); // edx - src
 				rx[1] = load_rx_opstack( R_EAX | FORCED ); dec_opstack(); // eax - dst
 				rx[2] = alloc_rx( R_ECX | FORCED );		// flush and reserve ecx register
-				mov_rx_imm32( rx[2], ci->value >> 2 );	// mov ecx, 0x12345678 / 4
+				mov_rx_imm32( rx[2], ci->value );		// mov ecx, byte count
 				EmitCallOffset( FUNC_BCPY );
 				unmask_rx( rx[2] );
 				unmask_rx( rx[1] );

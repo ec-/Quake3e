@@ -273,7 +273,11 @@ nextInstruction2:
 
 				// save return value
 				//opStack++;
-				ci = inst + *(int32_t *)&image[ programStack ];
+				v1 = *(int32_t *)&image[ programStack ];
+				if ( (unsigned)v1 >= vm->instructionCount ) {
+					Com_Error( ERR_DROP, "VM program counter out of range in OP_CALL" );
+				}
+				ci = inst + v1;
 				*opStack = v0;
 			} else if ( r0.u < vm->instructionCount ) {
 				// vm call
@@ -453,14 +457,19 @@ nextInstruction2:
 		case OP_BLOCK_COPY:
 			{
 				int		*src, *dest;
-				int		count, srci, desti;
+				unsigned int count, srci, desti, maxSrc, maxDst;
 
-				count = v0;
-				// MrE: copy range check
-				srci = r0.i & dataMask;
-				desti = r1.i & dataMask;
-				count = ((srci + count) & dataMask) - srci;
-				count = ((desti + count) & dataMask) - desti;
+				count = (unsigned int)v0;
+				srci = (unsigned int)r0.i & dataMask;
+				desti = (unsigned int)r1.i & dataMask;
+				maxSrc = (unsigned int)( dataMask + 1 ) - srci;
+				maxDst = (unsigned int)( dataMask + 1 ) - desti;
+				if ( count > maxSrc ) {
+					count = maxSrc;
+				}
+				if ( count > maxDst ) {
+					count = maxDst;
+				}
 
 				src = (int *)&image[ srci ];
 				dest = (int *)&image[ desti ];
