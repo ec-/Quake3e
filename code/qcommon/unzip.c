@@ -1107,14 +1107,14 @@ static int unzlocal_getByte(FILE *fin,int *pi)
 */
 static int unzlocal_getShort (FILE* fin, uLong *pX)
 {
-	short	v;
+	uint16_t	v;
 	if ( fread( &v, sizeof(v), 1, fin ) != 1 )
 	{
 		*pX = 0;
 		return UNZ_ERRNO;
 	}
 
-	*pX = LittleShort(v);
+	*pX = (uint16_t)LittleShort((short)v);
 	return UNZ_OK;
 
 /*
@@ -1139,14 +1139,14 @@ static int unzlocal_getShort (FILE* fin, uLong *pX)
 
 static int unzlocal_getLong (FILE *fin, uLong *pX)
 {
-	int		v;
+	uint32_t	v;
 	if ( fread( &v, sizeof(v), 1, fin ) != 1 )
 	{
 		*pX = 0;
 		return UNZ_ERRNO;
 	}
 
-	*pX = LittleLong(v);
+	*pX = (uint32_t)LittleLong((int)v);
 	return UNZ_OK;
 
 /*
@@ -1316,6 +1316,7 @@ extern unzFile unzReOpen (const char* path, unzFile file)
 	Com_Memcpy(s, (unz_s*)file, sizeof(unz_s));
 
 	s->file = fin;
+	s->pfile_in_zip_read = NULL;
 	return (unzFile)s;	
 }
 
@@ -1394,7 +1395,7 @@ extern unzFile unzOpen (const char* path)
 	if (unzlocal_getShort(fin,&us.gi.size_comment)!=UNZ_OK)
 		err=UNZ_ERRNO;
 
-	if ((central_pos<us.offset_central_dir+us.size_central_dir) && 
+	if ((us.offset_central_dir > central_pos || us.size_central_dir > central_pos - us.offset_central_dir) && 
 		(err==UNZ_OK))
 		err=UNZ_BADZIPFILE;
 
@@ -1506,22 +1507,22 @@ static int unzlocal_GetCurrentFileInfoInternal (unzFile file,
 	//	return UNZ_BADZIPFILE;
 	if ( memcmp( buf, "\x50\x4b\x01\x02", 4 ) != 0 )
 		return UNZ_BADZIPFILE;
-	file_info.version = LittleShort( *(short*)(buf+4) );
-	file_info.version_needed  = LittleShort( *(short*)(buf+6) );
-	file_info.flag = LittleShort( *(short*)(buf+8) );
-	file_info.compression_method = LittleShort( *(short*)(buf+10) );
-	file_info.dosDate = LittleLong( *(int*)(buf+12) );
+	file_info.version = (uint16_t)LittleShort( *(short*)(buf+4) );
+	file_info.version_needed  = (uint16_t)LittleShort( *(short*)(buf+6) );
+	file_info.flag = (uint16_t)LittleShort( *(short*)(buf+8) );
+	file_info.compression_method = (uint16_t)LittleShort( *(short*)(buf+10) );
+	file_info.dosDate = (uint32_t)LittleLong( *(int*)(buf+12) );
 	unzlocal_DosDateToTmuDate( file_info.dosDate, &file_info.tmu_date );
-	file_info.crc = LittleLong( *(int*)(buf+16) );
-	file_info.compressed_size = LittleLong( *(int*)(buf+20) );
-	file_info.uncompressed_size = LittleLong( *(int*)(buf+24) );
-	file_info.size_filename = LittleShort( *(short*)(buf+28) );
-	file_info.size_file_extra = LittleShort( *(short*)(buf+30) );
-	file_info.size_file_comment = LittleShort( *(short*)(buf+32) );
-	file_info.disk_num_start = LittleShort( *(short*)(buf+34) );
-	file_info.internal_fa = LittleShort( *(short*)(buf+36) );
-	file_info.external_fa = LittleLong( *(int*)(buf+38) );
-	file_info_internal.offset_curfile = LittleLong( *(int*)(buf+42) );
+	file_info.crc = (uint32_t)LittleLong( *(int*)(buf+16) );
+	file_info.compressed_size = (uint32_t)LittleLong( *(int*)(buf+20) );
+	file_info.uncompressed_size = (uint32_t)LittleLong( *(int*)(buf+24) );
+	file_info.size_filename = (uint16_t)LittleShort( *(short*)(buf+28) );
+	file_info.size_file_extra = (uint16_t)LittleShort( *(short*)(buf+30) );
+	file_info.size_file_comment = (uint16_t)LittleShort( *(short*)(buf+32) );
+	file_info.disk_num_start = (uint16_t)LittleShort( *(short*)(buf+34) );
+	file_info.internal_fa = (uint16_t)LittleShort( *(short*)(buf+36) );
+	file_info.external_fa = (uint32_t)LittleLong( *(int*)(buf+38) );
+	file_info_internal.offset_curfile = (uint32_t)LittleLong( *(int*)(buf+42) );
 #else
 
 	/* we check the magic */
@@ -1859,6 +1860,10 @@ static int unzlocal_CheckCurrentFileCoherencyHeader (unz_s* s, uInt* piSizeVar,
 			(s->cur_file_info.compression_method!=Z_DEFLATED))
 		err=UNZ_BADZIPFILE;
 
+	if ((err==UNZ_OK) && (s->cur_file_info.compression_method==0) &&
+			(s->cur_file_info.compressed_size != s->cur_file_info.uncompressed_size))
+		err=UNZ_BADZIPFILE;
+
 	if (unzlocal_getLong(s->file,&uData) != UNZ_OK) /* date/time */
 		err=UNZ_ERRNO;
 
@@ -2068,6 +2073,9 @@ extern int unzReadCurrentFile  (unzFile file, void *buf, unsigned len)
 				uDoCopy = pfile_in_zip_read_info->stream.avail_out ;
 			else
 				uDoCopy = pfile_in_zip_read_info->stream.avail_in ;
+
+			if (uDoCopy == 0)
+				return UNZ_BADZIPFILE;
 				
 			for (i=0;i<uDoCopy;i++)
 				*(pfile_in_zip_read_info->stream.next_out+i) =
@@ -2215,9 +2223,10 @@ extern int unzGetLocalExtrafield (unzFile file,void *buf,unsigned len)
 			  pfile_in_zip_read_info->pos_local_extrafield,SEEK_SET)!=0)
 		return UNZ_ERRNO;
 
-	if (fread(buf,(uInt)size_to_read,1,pfile_in_zip_read_info->file)!=1)
+	if (fread(buf,read_now,1,pfile_in_zip_read_info->file)!=1)
 		return UNZ_ERRNO;
 
+	pfile_in_zip_read_info->pos_local_extrafield += read_now;
 	return (int)read_now;
 }
 

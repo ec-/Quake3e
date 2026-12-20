@@ -254,6 +254,7 @@ typedef struct pack_s {
 	int				hashSize;					// hash table size (power of 2)
 	fileInPack_t*	*hashTable;					// hash table
 	fileInPack_t*	buildBuffer;				// buffer with the filenames etc.
+	char			*namesBuffer;				// start of filenames buffer
 	int				index;						// serial index assigned at FS_Startup()
 
 	int				handleUsed;
@@ -1222,6 +1223,10 @@ void FS_FCloseFile( fileHandle_t f ) {
 		Com_Error( ERR_FATAL, "Filesystem call made without initialization" );
 	}
 
+	if ( f <= 0 || f >= MAX_FILE_HANDLES ) {
+		return;
+	}
+
 	fd = &fsh[ f ];
 
 	if ( fd->zipFile && fd->pak ) {
@@ -1593,8 +1598,20 @@ static int FS_OpenFileInPak( fileHandle_t *file, pack_t *pak, fileInPack_t *pakF
 	Com_Memcpy( zfi, pak->handle, sizeof( *zfi ) );
 	// we copy this back into the structure
 	zfi->file = temp;
+	if ( uniqueFILE ) {
+		zfi->pfile_in_zip_read = NULL;
+	}
 	// open the file in the zip
-	unzOpenCurrentFile( f->handleFiles.file.z );
+	if ( unzOpenCurrentFile( f->handleFiles.file.z ) != UNZ_OK ) {
+		if ( uniqueFILE ) {
+			unzClose( f->handleFiles.file.z );
+		}
+		f->handleFiles.file.z = NULL;
+		f->zipFile = qfalse;
+		f->name[0] = '\0';
+		*file = FS_INVALID_HANDLE;
+		return -1;
+	}
 	f->zipFilePos = pakFile->pos;
 	f->zipFileLen = pakFile->size;
 	f->pakIndex = pak->index;
@@ -1904,6 +1921,9 @@ int FS_Read( void *buffer, int len, fileHandle_t f ) {
 	fs_readCount += len;
 
 	if ( !fsh[f].zipFile ) {
+		if ( !fsh[f].handleFiles.file.o ) {
+			return 0;
+		}
 		remaining = len;
 		tries = 0;
 		while (remaining) {
@@ -2017,65 +2037,62 @@ int FS_Seek( fileHandle_t f, long offset, fsOrigin_t origin ) {
 		return -1;
 	}
 
+	if ( f <= 0 || f >= MAX_FILE_HANDLES ) {
+		return -1;
+	}
+
 	if ( fsh[f].zipFile == qtrue ) {
 		//FIXME: this is really, really crappy
 		//(but better than what was here before)
 		byte	buffer[PK3_SEEK_BUFFER_SIZE];
-		int		remainder;
+		int64_t	target;
+		int64_t	remainder;
 		int		currentPosition = FS_FTell( f );
 
-		// change negative offsets into FS_SEEK_SET
-		if ( offset < 0 ) {
-			switch( origin ) {
-				case FS_SEEK_END:
-					remainder = fsh[f].zipFileLen + offset;
-					break;
-
-				case FS_SEEK_CUR:
-					remainder = currentPosition + offset;
-					break;
-
-				case FS_SEEK_SET:
-				default:
-					remainder = 0;
-					break;
-			}
-
-			if ( remainder < 0 ) {
-				remainder = 0;
-			}
-
-			origin = FS_SEEK_SET;
-		} else {
-			if ( origin == FS_SEEK_END ) {
-				remainder = fsh[f].zipFileLen - currentPosition + offset;
-			} else {
-				remainder = offset;
-			}
-		}
-
-		switch( origin ) {
+		switch ( origin ) {
 			case FS_SEEK_SET:
-				if ( remainder == currentPosition ) {
-					return offset;
-				}
-				unzSetCurrentFileInfoPosition( fsh[f].handleFiles.file.z, fsh[f].zipFilePos );
-				unzOpenCurrentFile( fsh[f].handleFiles.file.z );
-				//fallthrough
-
-			case FS_SEEK_END:
+				target = (int64_t)offset;
+				break;
 			case FS_SEEK_CUR:
-				while( remainder > PK3_SEEK_BUFFER_SIZE ) {
-					FS_Read( buffer, PK3_SEEK_BUFFER_SIZE, f );
-					remainder -= PK3_SEEK_BUFFER_SIZE;
-				}
-				FS_Read( buffer, remainder, f );
-				return offset;
-
+				target = (int64_t)currentPosition + (int64_t)offset;
+				break;
+			case FS_SEEK_END:
+				target = (int64_t)fsh[f].zipFileLen + (int64_t)offset;
+				break;
 			default:
 				Com_Error( ERR_FATAL, "Bad origin in FS_Seek" );
 				return -1;
 		}
+
+		if ( target < 0 ) {
+			target = 0;
+		} else if ( target > (int64_t)fsh[f].zipFileLen ) {
+			target = (int64_t)fsh[f].zipFileLen;
+		}
+
+		if ( target == currentPosition ) {
+			return offset;
+		}
+
+		if ( target < currentPosition ) {
+			unzSetCurrentFileInfoPosition( fsh[f].handleFiles.file.z, fsh[f].zipFilePos );
+			if ( unzOpenCurrentFile( fsh[f].handleFiles.file.z ) != UNZ_OK ) {
+				return -1;
+			}
+			remainder = target;
+		} else {
+			remainder = target - currentPosition;
+		}
+
+		while ( remainder > 0 ) {
+			int chunk = ( remainder > PK3_SEEK_BUFFER_SIZE ) ? PK3_SEEK_BUFFER_SIZE : (int)remainder;
+			int r = FS_Read( buffer, chunk, f );
+			if ( r <= 0 ) {
+				break;
+			}
+			remainder -= r;
+		}
+		return offset;
 	} else {
 		FILE *file;
 		file = FS_FileForHandle( f );
@@ -2624,7 +2641,7 @@ static qboolean FS_SavePackToFile( const pack_t *pak, FILE *f )
 	pk3cacheFileItem_t it;
 	int namesLen, contentLen;
 	
-	namePtr = (char*)(pak->buildBuffer + pak->numfiles);
+	namePtr = pak->namesBuffer;
 
 	pakName = pak->pakFilename;
 	pakNameLen = (int) strlen( pakName ) + 1;
@@ -2680,7 +2697,9 @@ static qboolean FS_SavePackToFile( const pack_t *pak, FILE *f )
 	}
 
 	// pure checksums, excluding first uninitialized
-	fwrite( pak->headerLongs + 1, (pak->numHeaderLongs - 1) * sizeof( pak->headerLongs[0] ), 1, f );
+	if ( pak->numHeaderLongs > 1 ) {
+		fwrite( pak->headerLongs + 1, (pak->numHeaderLongs - 1) * sizeof( pak->headerLongs[0] ), 1, f );
+	}
 
 #if 0
 	if ( contentLen )
@@ -2714,6 +2733,7 @@ static qboolean FS_LoadPakFromFile( FILE *f )
 	pk3cacheFileItem_t it;
 	pack_t *pack;
 	char *namePtr;
+	size_t allocSize;
 	int size, i;
 	int pakBaseLen;
 	int hashSize;
@@ -2730,19 +2750,24 @@ static qboolean FS_LoadPakFromFile( FILE *f )
 		return qfalse;
 	}
 
-	if ( pk.namesLen & 3 || pk.namesLen < pk.numFiles )
+	if ( pk.numFiles <= 0 || pk.numFiles > 1048576 )
+	{
+		return qfalse;
+	}
+
+	if ( pk.namesLen < pk.numFiles || ( pk.namesLen & 3 ) || pk.namesLen > 64 * 1024 * 1024 )
 	{
 		//Com_Printf( "bad namesLen: %i\n", pk.namesLen );
 		return qfalse;
 	}
 
-	if ( pk.numHeaderLongs == 0 || pk.numHeaderLongs > pk.numFiles + 1 )
+	if ( pk.numHeaderLongs < 1 || pk.numHeaderLongs > pk.numFiles + 1 )
 	{
 		//Com_Printf( "bad numHeaderLongs: %i\n", pk.numHeaderLongs );
 		return qfalse;
 	}
 
-	if ( pk.contentLen & 3 || pk.contentLen < 0 )
+	if ( ( pk.contentLen & 3 ) || pk.contentLen < 0 )
 	{
 		//Com_Printf( "bad contentLen: %i\n", pk.contentLen );
 		return qfalse;
@@ -2764,8 +2789,8 @@ static qboolean FS_LoadPakFromFile( FILE *f )
 
 	if ( !Sys_GetFileStats( pakName, &fsize, &mtime, &ctime ) || fsize != pk.size || mtime != pk.mtime || ctime != pk.ctime )
 	{
-		const int seek_len = pk.namesLen + pk.numFiles * sizeof( it ) + (pk.numHeaderLongs-1) * sizeof( pack->headerLongs[0] ) + pk.contentLen;
-		if ( fseek( f, seek_len, SEEK_CUR ) != 0 )
+		const uint64_t seek_len = (uint64_t)pk.namesLen + (uint64_t)pk.numFiles * sizeof( it ) + (uint64_t)(pk.numHeaderLongs - 1) * sizeof( pack->headerLongs[0] ) + (uint64_t)pk.contentLen;
+		if ( seek_len > (uint64_t)LONG_MAX || fseek( f, (long)seek_len, SEEK_CUR ) != 0 )
 		{
 			return qfalse;
 		}
@@ -2790,11 +2815,14 @@ static qboolean FS_LoadPakFromFile( FILE *f )
 
 	hashSize = FS_PakHashSize( pk.numFiles );
 
-	size = sizeof( *pack ) + pk.namesLen + pk.numFiles * sizeof( pack->buildBuffer[0] );
-	size += hashSize * sizeof( pack->hashTable[0] );
-	size += pk.pakNameLen;
-	size += pakBaseLen;
-	size += pk.numHeaderLongs * sizeof( pack->headerLongs[0] );
+	allocSize = sizeof( *pack ) + (size_t)pk.namesLen + (size_t)pk.numFiles * sizeof( pack->buildBuffer[0] );
+	allocSize += (size_t)hashSize * sizeof( pack->hashTable[0] );
+	allocSize += (size_t)pk.pakNameLen;
+	allocSize += (size_t)pakBaseLen;
+	allocSize += (size_t)pk.numHeaderLongs * sizeof( pack->headerLongs[0] );
+	if ( allocSize > (size_t)INT_MAX )
+		return qfalse;
+	size = (int)allocSize;
 
 	pack = Z_TagMalloc( size, TAG_PACK );
 	Com_Memset( pack, 0, size );
@@ -2814,6 +2842,7 @@ static qboolean FS_LoadPakFromFile( FILE *f )
 	pack->buildBuffer = (fileInPack_t*)( pack->hashTable + pack->hashSize );
 
 	namePtr = (char*)( pack->buildBuffer + pack->numfiles );
+	pack->namesBuffer = namePtr;
 
 	pack->pakFilename = (char*)( namePtr + pk.namesLen );
 	pack->pakBasename = (char*)( pack->pakFilename + pk.pakNameLen );
@@ -2867,7 +2896,7 @@ static qboolean FS_LoadPakFromFile( FILE *f )
 		}
 	}
 
-	if ( fread( pack->headerLongs + 1, ( pack->numHeaderLongs - 1 ) * sizeof( pack->headerLongs[0] ), 1, f ) != 1 )
+	if ( pack->numHeaderLongs > 1 && fread( pack->headerLongs + 1, ( pack->numHeaderLongs - 1 ) * sizeof( pack->headerLongs[0] ), 1, f ) != 1 )
 	{
 		//Com_Printf( "error reading headerLongs\n" );
 		goto __error;
@@ -3127,6 +3156,7 @@ static pack_t *FS_LoadZipFile( const char *zipfile )
 
 	pack->buildBuffer = (fileInPack_t*)( pack->hashTable + pack->hashSize );
 	namePtr = (char*)( pack->buildBuffer + filecount );
+	pack->namesBuffer = namePtr;
 
 	pack->pakFilename = (char*)( namePtr + namelen );
 	pack->pakBasename = (char*)( pack->pakFilename + PAD( fileNameLen, sizeof( int ) ) );
@@ -3306,7 +3336,7 @@ DIRECTORY SCANNING FUNCTIONS
 =================================================================================
 */
 
-static int FS_ReturnPath( const char *zname, char *zpath, int *depth ) {
+static int FS_ReturnPath( const char *zname, char *zpath, int zpathSize, int *depth ) {
 	int len, at, newdep;
 
 	newdep = 0;
@@ -3322,8 +3352,12 @@ static int FS_ReturnPath( const char *zname, char *zpath, int *depth ) {
 		}
 		at++;
 	}
-	strcpy(zpath, zname);
-	zpath[len] = '\0';
+	if ( zpathSize > 0 ) {
+		Q_strncpyz( zpath, zname, zpathSize );
+		if ( len < zpathSize ) {
+			zpath[len] = '\0';
+		}
+	}
 	*depth = newdep;
 
 	return len;
@@ -3426,7 +3460,7 @@ static char **FS_ListFilteredFiles( const char *path, const char *extension, con
 		}
 	}
 
-	if ( !path ) {
+	if ( !path || FS_CheckDirTraversal( path ) ) {
 		*numfiles = 0;
 		return NULL;
 	}
@@ -3447,7 +3481,7 @@ static char **FS_ListFilteredFiles( const char *path, const char *extension, con
 	}
 
 	nfiles = 0;
-	FS_ReturnPath( path, zpath, &pathDepth );
+	FS_ReturnPath( path, zpath, sizeof( zpath ), &pathDepth );
 
 	//
 	// search through the path, one element at a time, adding to list
@@ -3481,7 +3515,7 @@ static char **FS_ListFilteredFiles( const char *path, const char *extension, con
 				}
 				else {
 
-					zpathLen = FS_ReturnPath(name, zpath, &depth);
+					zpathLen = FS_ReturnPath( name, zpath, sizeof( zpath ), &depth );
 
 					if ( (depth-pathDepth)>2 || pathLength > zpathLen || Q_stricmpn( name, path, pathLength ) ) {
 						continue;
@@ -3903,7 +3937,7 @@ static int FS_GetModList( char *listbuf, int bufsize ) {
 		nPaks = nPakDirs = 0;
 		for ( j = 0; j < ARRAY_LEN( paths ); j++ ) {
 			if ( !*paths[ j ] || !(*paths[ j ])->string[0] )
-				break;
+				continue;
 			path = FS_BuildOSPath( (*paths[j])->string, name, NULL );
 
 			nPaks = nDirs = nPakDirs = 0;
@@ -4448,8 +4482,11 @@ qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring ) {
 			continue;
 		}
 
-		// Make sure the server cannot make us write to non-quake3 directories.
-		if ( FS_CheckDirTraversal( fs_serverReferencedPakNames[i] ) ) {
+		// Make sure the server cannot make us write to non-quake3 directories or inject '@' delimiters.
+		if ( FS_CheckDirTraversal( fs_serverReferencedPakNames[i] ) ||
+			strchr( fs_serverReferencedPakNames[i], '@' ) ||
+			strchr( fs_serverReferencedPakNames[i], '\\' ) ||
+			strchr( fs_serverReferencedPakNames[i], ':' ) ) {
 			Com_Printf( "WARNING: Invalid download name %s\n", fs_serverReferencedPakNames[i] );
 			continue;
 		}
@@ -5465,6 +5502,9 @@ void FS_PureServerSetReferencedPaks( const char *pakSums, const char *pakNames )
 			// Too long pak name may lose its extension during further processing
 			if ( strlen( Cmd_Argv( i ) ) >= MAX_OSPATH-13 ) // + ".00000000.pk3"
 				Com_Error( ERR_DROP, "Referenced pak name is too long: %s", Cmd_Argv( i ) );
+
+			if ( strchr( Cmd_Argv( i ), '@' ) || strchr( Cmd_Argv( i ), '\\' ) || strchr( Cmd_Argv( i ), ':' ) || FS_CheckDirTraversal( Cmd_Argv( i ) ) )
+				Com_Error( ERR_DROP, "Referenced pak name is invalid: %s", Cmd_Argv( i ) );
 
 			fs_serverReferencedPakNames[i] = FS_CopyString( Cmd_Argv( i ) );
 		}

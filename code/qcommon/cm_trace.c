@@ -359,8 +359,9 @@ static void CM_TestCapsuleInCapsule( traceWork_t *tw, clipHandle_t model ) {
 		tw->trace.fraction = 0;
 	}
 	// if between cylinder up and lower bounds
-	if ( (top[2] >= p1[2] && top[2] <= p2[2]) ||
-		(bottom[2] >= p1[2] && bottom[2] <= p2[2]) ) {
+	if ( (top[2] >= p2[2] && top[2] <= p1[2]) ||
+		(bottom[2] >= p2[2] && bottom[2] <= p1[2]) ||
+		(top[2] >= p1[2] && bottom[2] <= p2[2]) ) {
 		// 2d coordinates
 		top[2] = p1[2] = 0;
 		// if the cylinders overlap
