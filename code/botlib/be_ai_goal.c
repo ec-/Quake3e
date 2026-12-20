@@ -1724,8 +1724,14 @@ void BotFreeItemWeights(int goalstate)
 
 	gs = BotGoalStateFromHandle(goalstate);
 	if (!gs) return;
-	if (gs->itemweightconfig) FreeWeightConfig(gs->itemweightconfig);
-	if (gs->itemweightindex) FreeMemory(gs->itemweightindex);
+	if (gs->itemweightconfig) {
+		FreeWeightConfig(gs->itemweightconfig);
+		gs->itemweightconfig = NULL;
+	}
+	if (gs->itemweightindex) {
+		FreeMemory(gs->itemweightindex);
+		gs->itemweightindex = NULL;
+	}
 } //end of the function BotFreeItemWeights
 //===========================================================================
 //

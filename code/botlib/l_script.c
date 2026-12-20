@@ -1001,8 +1001,9 @@ int PS_ExpectTokenType(script_t *script, int type, int subtype, token_t *token)
 		} //end if
 		if (token->subtype != subtype)
 		{
+			const char *p = PunctuationFromNum(script, subtype);
 			ScriptError(script, "expected %s, found %s",
-							script->punctuations[subtype].p, token->string);
+							p ? p : "", token->string);
 			return 0;
 		} //end if
 	} //end else if
@@ -1132,13 +1133,15 @@ char PS_NextWhiteSpaceChar(script_t *script)
 //============================================================================
 void StripDoubleQuotes(char *string)
 {
+	size_t len;
 	if (*string == '\"')
 	{
 		memmove(string, string+1, strlen(string));
 	} //end if
-	if (string[strlen(string)-1] == '\"')
+	len = strlen(string);
+	if (len > 0 && string[len - 1] == '\"')
 	{
-		string[strlen(string)-1] = '\0';
+		string[len - 1] = '\0';
 	} //end if
 } //end of the function StripDoubleQuotes
 //============================================================================
@@ -1149,13 +1152,15 @@ void StripDoubleQuotes(char *string)
 //============================================================================
 void StripSingleQuotes(char *string)
 {
+	size_t len;
 	if (*string == '\'')
 	{
 		memmove(string, string+1, strlen(string));
 	} //end if
-	if (string[strlen(string)-1] == '\'')
+	len = strlen(string);
+	if (len > 0 && string[len - 1] == '\'')
 	{
-		string[strlen(string)-1] = '\0';
+		string[len - 1] = '\0';
 	} //end if
 } //end of the function StripSingleQuotes
 #if 0
@@ -1394,14 +1399,14 @@ script_t *LoadScriptFile(const char *filename)
 #ifdef BOTLIB
 	if (botimport.FS_Read(script->buffer, length, fp) != length)
 	{
-		FreeMemory(buffer);
+		FreeScript(script);
 		script = NULL;
 	}
 	botimport.FS_FCloseFile(fp);
 #else
 	if (fread(script->buffer, length, 1, fp) != 1)
 	{
-		FreeMemory(buffer);
+		FreeScript(script);
 		script = NULL;
 	} //end if
 	fclose(fp);
