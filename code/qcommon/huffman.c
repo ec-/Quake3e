@@ -403,6 +403,13 @@ void Huff_Compress(msg_t *mbuf, int offset) {
 
 	bloc += 8;												// next byte
 
+	if ( (bloc >> 3) + offset > mbuf->maxsize ) {
+		Com_Printf( S_COLOR_YELLOW "%s: compressed size %i exceeds buffer size %i\n",
+			__func__, (bloc >> 3) + offset, mbuf->maxsize );
+		mbuf->overflowed = qtrue;
+		return;
+	}
+
 	mbuf->cursize = (bloc>>3) + offset;
 	Com_Memcpy(mbuf->data+offset, seq, (bloc>>3));
 }

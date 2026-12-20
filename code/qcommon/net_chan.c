@@ -556,6 +556,11 @@ static void NET_SendLoopPacket( netsrc_t sock, int length, const void *data )
 	int		i;
 	loopback_t	*loop;
 
+	if ( length < 0 || length > MAX_PACKETLEN ) {
+		Com_Printf( S_COLOR_YELLOW "%s: invalid packet length %i\n", __func__, length );
+		return;
+	}
+
 	loop = &loopbacks[sock^1];
 
 	i = loop->send & (MAX_LOOPBACK-1);
@@ -682,7 +687,7 @@ void NET_FlushPacketQueue( int time_diff )
 void NET_SendPacket( netsrc_t sock, int length, const void *data, const netadr_t *to ) {
 
 	// sequenced packets are shown in netchan, so just show oob
-	if ( showpackets->integer && *(int32_t *)data == -1 ) {
+	if ( showpackets->integer && length >= 4 && *(int32_t *)data == -1 ) {
 		Com_Printf ("send packet %4i\n", length);
 	}
 
@@ -730,8 +735,15 @@ void QDECL NET_OutOfBandPrint( netsrc_t sock, const netadr_t *adr, const char *f
 	string[3] = -1;
 
 	va_start( argptr, format );
-	len = Q_vsnprintf( string+4, sizeof(string)-4, format, argptr ) + 4;
+	len = Q_vsnprintf( string + 4, sizeof( string ) - 4, format, argptr );
 	va_end( argptr );
+	if ( len < 0 ) {
+		return;
+	}
+	if ( len >= (int)sizeof( string ) - 4 ) {
+		len = sizeof( string ) - 5;
+	}
+	len += 4;
 
 	// send the datagram
 	NET_SendPacket( sock, len, string, adr );
@@ -750,6 +762,11 @@ void NET_OutOfBandCompress( netsrc_t sock, const netadr_t *adr, const byte *data
 	int			i;
 	msg_t		mbuf;
 
+	if ( len < 0 || len > (int)sizeof( string ) - 4 ) {
+		Com_Printf( S_COLOR_YELLOW "%s: invalid length %i\n", __func__, len );
+		return;
+	}
+
 	// set the header
 	string[0] = 0xff;
 	string[1] = 0xff;
@@ -760,9 +777,12 @@ void NET_OutOfBandCompress( netsrc_t sock, const netadr_t *adr, const byte *data
 		string[i+4] = data[i];
 	}
 
-	mbuf.data = string;
-	mbuf.cursize = len+4;
+	MSG_Init( &mbuf, string, sizeof( string ) );
+	mbuf.cursize = len + 4;
 	Huff_Compress( &mbuf, 12 );
+	if ( mbuf.overflowed ) {
+		return;
+	}
 
 	// send the datagram
 	NET_SendPacket( sock, mbuf.cursize, mbuf.data, adr );
