@@ -112,9 +112,18 @@ void R_LoadTGA ( const char *name, byte **pic, int *width, int *height)
 		ri.Error( ERR_DROP, "LoadTGA: colormaps not supported" );
 	}
 
-	if ( ( targa_header.pixel_size != 32 && targa_header.pixel_size != 24 ) && targa_header.image_type != 3 )
+	if ( targa_header.image_type == 3 )
 	{
-		ri.Error (ERR_DROP, "LoadTGA: Only 32 or 24 bit images supported (no colormaps)");
+		if ( targa_header.pixel_size != 8 )
+		{
+			ri.FS_FreeFile( buffer.v );
+			ri.Error( ERR_DROP, "LoadTGA: Only 8 bit grayscale images supported (%s)", name );
+		}
+	}
+	else if ( targa_header.pixel_size != 32 && targa_header.pixel_size != 24 )
+	{
+		ri.FS_FreeFile( buffer.v );
+		ri.Error( ERR_DROP, "LoadTGA: Only 32 or 24 bit images supported (no colormaps)" );
 	}
 
 	columns = targa_header.width;
@@ -139,8 +148,10 @@ void R_LoadTGA ( const char *name, byte **pic, int *width, int *height)
 
 	if ( targa_header.image_type == 2 || targa_header.image_type == 3 )
 	{
-		if ( buf_p + columns * rows * targa_header.pixel_size / 8 > end )
+		if ( (size_t)columns * rows * (targa_header.pixel_size / 8) > (size_t)(end - buf_p) )
 		{
+			ri.Free( targa_rgba );
+			ri.FS_FreeFile( buffer.v );
 			ri.Error( ERR_DROP, "LoadTGA: file truncated (%s)", name );
 		}
 		// Uncompressed RGB or gray scale image

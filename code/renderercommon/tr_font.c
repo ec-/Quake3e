@@ -232,6 +232,12 @@ static glyphInfo_t *RE_ConstructGlyphInfo(unsigned char *imageOut, int *xOut, in
 		scaled_width = glyph.pitch;
 		scaled_height = glyph.height;
 
+		if (scaled_width < 0 || scaled_height < 0 || scaled_width > 255 || scaled_height > 255) {
+			ri.Free(bitmap->buffer);
+			ri.Free(bitmap);
+			return &glyph;
+		}
+
 		// we need to make sure we fit
 		if (*xOut + scaled_width + 1 >= 255) {
 			*xOut = 0;
@@ -375,9 +381,9 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 		}
 	}
 
-	len = ri.FS_ReadFile(name, NULL);
-	if (len == sizeof(fontInfo_t)) {
-		ri.FS_ReadFile(name, &faceData);
+	faceData = NULL;
+	len = ri.FS_ReadFile(name, &faceData);
+	if (len == sizeof(fontInfo_t) && faceData != NULL) {
 		fdOffset = 0;
 		fdFile = faceData;
 		for(i=0; i<GLYPHS_PER_FONT; i++) {
@@ -408,6 +414,10 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 		ri.FS_FreeFile(faceData);
 		return;
 	}
+	if (faceData != NULL) {
+		ri.FS_FreeFile(faceData);
+		faceData = NULL;
+	}
 
 #ifndef BUILD_FREETYPE
 	ri.Printf(PRINT_WARNING, "RE_RegisterFont: FreeType code not available\n");
@@ -418,19 +428,25 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 	}
 
 	len = ri.FS_ReadFile(fontName, &faceData);
-	if (len <= 0) {
+	if (len <= 0 || !faceData) {
+		if (faceData) {
+			ri.FS_FreeFile(faceData);
+		}
 		ri.Printf(PRINT_WARNING, "RE_RegisterFont: Unable to read font file '%s'\n", fontName);
 		return;
 	}
 
 	// allocate on the stack first in case we fail
 	if (FT_New_Memory_Face( ftLibrary, faceData, len, 0, &face )) {
+		ri.FS_FreeFile(faceData);
 		ri.Printf(PRINT_WARNING, "RE_RegisterFont: FreeType, unable to allocate new face.\n");
 		return;
 	}
 
 
 	if (FT_Set_Char_Size( face, pointSize << 6, pointSize << 6, dpi, dpi)) {
+		FT_Done_Face( face );
+		ri.FS_FreeFile(faceData);
 		ri.Printf(PRINT_WARNING, "RE_RegisterFont: FreeType, unable to set face char size.\n");
 		return;
 	}
@@ -442,6 +458,8 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 
 	out = ri.Malloc(256*256);
 	if (out == NULL) {
+		FT_Done_Face( face );
+		ri.FS_FreeFile(faceData);
 		ri.Printf(PRINT_WARNING, "RE_RegisterFont: ri.Malloc failure during output image creation.\n");
 		return;
 	}
@@ -537,6 +555,7 @@ void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font) {
 
 	ri.Free(out);
 
+	FT_Done_Face( face );
 	ri.FS_FreeFile(faceData);
 #endif
 }
