@@ -71,9 +71,9 @@ static void Field_VariableSizeDraw( field_t *edit, int x, int y, int width, int 
 	} else {
 		if ( edit->scroll + drawLen > len ) {
 			edit->scroll = len - drawLen;
-			if ( edit->scroll < 0 ) {
-				edit->scroll = 0;
-			}
+		}
+		if ( edit->scroll < 0 ) {
+			edit->scroll = 0;
 		}
 		prestep = edit->scroll;
 	}
@@ -96,10 +96,11 @@ static void Field_VariableSizeDraw( field_t *edit, int x, int y, int width, int 
 	if ( prestep > 0 ) {
 		// we need to track last actual color because we cut some text before
 		s = edit->buffer;
-		for ( i = 0; i < prestep + 1; i++, s++ ) {
+		for ( i = 0; i < prestep + 1 && *s; i++, s++ ) {
 			if ( Q_IsColorString( s ) ) {
 				curColor = *(s+1);
 				s++;
+				i++;
 			}
 		}
 		// scroll marker
@@ -328,7 +329,10 @@ static void Field_CharEvent( field_t *edit, int ch ) {
 
 	if ( ch == 'e' - 'a' + 1 ) {	// ctrl-e is end
 		edit->cursor = len;
-		edit->scroll = edit->cursor - edit->widthInChars;
+		edit->scroll = edit->cursor - edit->widthInChars + 1;
+		if ( edit->scroll < 0 ) {
+			edit->scroll = 0;
+		}
 		return;
 	}
 

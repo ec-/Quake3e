@@ -313,11 +313,22 @@ snd_stream_t *S_OGG_CodecOpenStream(const char *filename)
 	// get the number of sample-frames in the OGG
 	numSamples = ov_pcm_total(vf, 0);
 
+	if ( ( OGGInfo->channels != 1 && OGGInfo->channels != 2 ) ||
+		OGGInfo->rate <= 0 ||
+		numSamples <= 0 ||
+		numSamples > (ogg_int64_t)( INT_MAX / ( OGGInfo->channels * OGG_SAMPLEWIDTH ) ) )
+	{
+		ov_clear(vf);
+		Z_Free(vf);
+		S_CodecUtilClose(&stream);
+		return NULL;
+	}
+
 	// fill in the info-structure in the stream
 	stream->info.rate = OGGInfo->rate;
 	stream->info.width = OGG_SAMPLEWIDTH;
 	stream->info.channels = OGGInfo->channels;
-	stream->info.samples = numSamples;
+	stream->info.samples = (int)numSamples;
 	stream->info.size = stream->info.samples * stream->info.channels * stream->info.width;
 	stream->info.dataofs = 0;
 
@@ -470,6 +481,11 @@ void *S_OGG_CodecLoad(const char *filename, snd_info_t *info)
 		S_OGG_CodecCloseStream(stream);
 
 		return NULL;	
+	}
+
+	if ( bytesRead < info->size ) {
+		info->size = bytesRead;
+		info->samples = bytesRead / ( info->channels * info->width );
 	}
 
 	S_OGG_CodecCloseStream(stream);

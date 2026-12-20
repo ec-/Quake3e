@@ -76,6 +76,9 @@ static void CL_DeltaEntity( msg_t *msg, clSnapshot_t *frame, int newnum, const e
 	if ( state->number == (MAX_GENTITIES-1) ) {
 		return;		// entity was delta removed
 	}
+	if ( frame->numEntities >= MAX_GENTITIES ) {
+		Com_Error( ERR_DROP, "CL_DeltaEntity: MAX_GENTITIES exceeded" );
+	}
 	cl.parseEntitiesNum++;
 	frame->numEntities++;
 }
