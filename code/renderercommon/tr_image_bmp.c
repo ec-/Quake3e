@@ -129,7 +129,7 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 
 	buf_p = buffer.b + bmpHeader.bitmapDataOffset;
 
-	if ( bmpHeader.id[0] != 'B' && bmpHeader.id[1] != 'M' ) 
+	if ( bmpHeader.id[0] != 'B' || bmpHeader.id[1] != 'M' ) 
 	{
 		ri.Error( ERR_DROP, "LoadBMP: only Windows-style BMP files supported (%s)", name );
 	}
@@ -160,16 +160,20 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 
 	columns = bmpHeader.width;
 	rows = bmpHeader.height;
+	if ( rows == INT_MIN )
+	{
+		ri.Error( ERR_DROP, "LoadBMP: %s has an invalid image size", name );
+	}
 	if ( rows < 0 )
 		rows = -rows;
-	numPixels = columns * rows;
+	numPixels = (unsigned int)columns * (unsigned int)rows;
 
 	if(columns <= 0 || !rows || numPixels > 0x1FFFFFFF // 4*1FFFFFFF == 0x7FFFFFFC < 0x7FFFFFFF
 	    || ((numPixels * 4) / columns) / 4 != (unsigned int)rows)
 	{
 	  ri.Error (ERR_DROP, "LoadBMP: %s has an invalid image size", name);
 	}
-	if(buf_p + numPixels*bmpHeader.bitsPerPixel/8 > end)
+	if((uint64_t)numPixels * (bmpHeader.bitsPerPixel / 8) > (uint64_t)(end - buf_p))
 	{
 	  ri.Error (ERR_DROP, "LoadBMP: file truncated (%s)", name);
 	}
@@ -203,8 +207,8 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 				*pixbuf++ = 0xff;
 				break;
 			case 16:
-				shortPixel = * ( unsigned short * ) pixbuf;
-				pixbuf += 2;
+				shortPixel = LittleShort( *(unsigned short *)buf_p );
+				buf_p += 2;
 				*pixbuf++ = ( shortPixel & ( 31 << 10 ) ) >> 7;
 				*pixbuf++ = ( shortPixel & ( 31 << 5 ) ) >> 2;
 				*pixbuf++ = ( shortPixel & ( 31 ) ) << 3;

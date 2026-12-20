@@ -274,6 +274,12 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		for( i = 0; i < header->num_vertexarrays; i++, vertexarray++ ) {
 			int	n, *intPtr;
 
+			LL( vertexarray->type );
+			LL( vertexarray->flags );
+			LL( vertexarray->format );
+			LL( vertexarray->size );
+			LL( vertexarray->offset );
+
 			if( vertexarray->size <= 0 || vertexarray->size > 4 ) {
 				return qfalse;
 			}
