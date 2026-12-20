@@ -353,11 +353,7 @@ static void SV_SetTLD( char *str, const netadr_t *from, qboolean isLAN )
 	hi = num_tlds;
 
 	// big-endian to host-endian
-#ifdef Q3_LITTLE_ENDIAN
-	ip =  from->ipv._4[3] | from->ipv._4[2] << 8 | from->ipv._4[1] << 16 | from->ipv._4[0] << 24;
-#else
-	ip =  from->ipv._4[0] | from->ipv._4[1] << 8 | from->ipv._4[2] << 16 | from->ipv._4[3] << 24;
-#endif
+	ip = (uint32_t)from->ipv._4[3] | ((uint32_t)from->ipv._4[2] << 8) | ((uint32_t)from->ipv._4[1] << 16) | ((uint32_t)from->ipv._4[0] << 24);
 
 	// binary search
 	while ( lo <= hi )
@@ -736,7 +732,7 @@ void SV_DirectConnect( const netadr_t *from ) {
 				}
 			}
 			// if they're all bots
-			if (count >= sv.maxclients - startIndex) {
+			if ( count > 0 && count >= sv.maxclients - startIndex ) {
 				SV_DropClient(&svs.clients[sv.maxclients - 1], "only bots on server");
 				newcl = &svs.clients[sv.maxclients - 1];
 			}
@@ -1798,6 +1794,9 @@ void SV_UserinfoChanged( client_t *cl, qboolean updateUserinfo, qboolean runFilt
 		else
 			cl->rate = 10000; // was 3000
 
+		if ( cl->rate < 1000 )
+			cl->rate = 1000;
+
 		if ( sv_maxRate->integer ) {
 			if ( cl->rate > sv_maxRate->integer )
 				cl->rate = sv_maxRate->integer;
@@ -1897,6 +1896,9 @@ static void SV_UpdateUserinfo_f( client_t *cl ) {
 	Q_strncpyz( cl->userinfo, info, sizeof( cl->userinfo ) );
 
 	SV_UserinfoChanged( cl, qtrue, qtrue ); // update userinfo, run filter
+	if ( cl->state < CS_CONNECTED ) {
+		return;
+	}
 	// call prog code to allow overrides
 	VM_Call( gvm, 1, GAME_CLIENT_USERINFO_CHANGED, cl - svs.clients );
 }

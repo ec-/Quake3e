@@ -350,11 +350,14 @@ static void SV_ChangeMaxClients( void ) {
 
 	oldClients = Hunk_AllocateTempMemory( count * sizeof(client_t) );
 	// copy the clients to hunk memory
-	for ( i = 0; i < count; i++ ) {
-		if ( svs.clients[i].state >= CS_CONNECTED ) {
+	for ( i = 0; i < sv.maxclients; i++ ) {
+		if ( i < count && svs.clients[i].state >= CS_CONNECTED ) {
 			oldClients[i] = svs.clients[i];
 		} else {
-			Com_Memset(&oldClients[i], 0, sizeof(client_t));
+			SV_FreeClient( &svs.clients[i] );
+			if ( i < count ) {
+				Com_Memset(&oldClients[i], 0, sizeof(client_t));
+			}
 		}
 	}
 
@@ -368,6 +371,9 @@ static void SV_ChangeMaxClients( void ) {
 	for ( i = 0; i < count; i++ ) {
 		if ( oldClients[i].state >= CS_CONNECTED ) {
 			svs.clients[i] = oldClients[i];
+			if ( !svs.clients[i].netchan_start_queue ) {
+				svs.clients[i].netchan_end_queue = &svs.clients[i].netchan_start_queue;
+			}
 		}
 	}
 
@@ -871,19 +877,25 @@ static void SV_FinalMessage( const char *message ) {
 	int			i, j;
 	client_t	*cl;
 
+	for ( i = 0, cl = svs.clients; i < sv.maxclients; i++, cl++ ) {
+		if ( cl->state >= CS_CONNECTED && cl->netchan.remoteAddress.type != NA_LOOPBACK ) {
+			SV_SendServerCommand( cl, "print \"%s\n\"\n", message );
+			SV_SendServerCommand( cl, "disconnect \"%s\"", message );
+		}
+	}
+
 	// send it twice, ignoring rate
 	for ( j = 0 ; j < 2 ; j++ ) {
 		for ( i = 0, cl = svs.clients; i < sv.maxclients; i++, cl++) {
-			if (cl->state >= CS_CONNECTED ) {
-				// don't send a disconnect to a local client
-				if ( cl->netchan.remoteAddress.type != NA_LOOPBACK ) {
-					SV_SendServerCommand( cl, "print \"%s\n\"\n", message );
-					SV_SendServerCommand( cl, "disconnect \"%s\"", message );
-				}
+			if ( cl->state >= CS_CONNECTED ) {
+				clientState_t prevState = cl->state;
 				// force a snapshot to be sent
 				cl->lastSnapshotTime = svs.time - 9999; // generate a snapshot immediately
 				cl->state = CS_ZOMBIE; // skip delta generation
 				SV_SendClientSnapshot( cl );
+				if ( j == 0 ) {
+					cl->state = prevState;
+				}
 			}
 		}
 	}
