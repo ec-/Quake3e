@@ -597,10 +597,12 @@ static qboolean WindowMinimized( Display *dpy, Window win )
 		return qfalse;
 
 	atoms = NULL;
+	num_items = 0;
 
-	XGetWindowProperty( dpy, win, nws, 0, 0x7FFFFFFF, False, XA_ATOM,
+	if ( XGetWindowProperty( dpy, win, nws, 0, 0x7FFFFFFF, False, XA_ATOM,
 		&actual_type, &actual_format, &num_items,
-		&bytes_after, (unsigned char**)&atoms );
+		&bytes_after, (unsigned char**)&atoms ) != Success || !atoms )
+		return qfalse;
 
 	for ( i = 0; i < num_items; i++ )
 	{

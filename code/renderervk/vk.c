@@ -588,7 +588,10 @@ static void vk_create_swapchain( VkPhysicalDevice physical_device, VkDevice devi
 	desc.imageArrayLayers = 1;
 	desc.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 	if ( !vk.fboActive ) {
-		desc.imageUsage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+		desc.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+		if ( vk.clearAttachment ) {
+			desc.imageUsage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+		}
 	}
 	desc.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	desc.queueFamilyIndexCount = 0;
