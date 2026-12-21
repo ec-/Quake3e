@@ -80,6 +80,7 @@ void GLimp_Shutdown( qboolean unloadDLL )
 	}
 
 	if ( SDL_glContext ) {
+		SDL_GL_MakeCurrent( SDL_window, NULL );
 		SDL_GL_DeleteContext( SDL_glContext );
 		SDL_glContext = NULL;
 	}
