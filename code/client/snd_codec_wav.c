@@ -149,9 +149,9 @@ static qboolean S_ReadRIFFHeader(fileHandle_t file, snd_info_t *info)
 	}
 
 	// Scan for the format chunk
-	if((fmtlen = S_FindRIFFChunk(file, "fmt ")) < 0)
+	if((fmtlen = S_FindRIFFChunk(file, "fmt ")) < 16)
 	{
-		Com_Printf( S_COLOR_RED "ERROR: Couldn't find \"fmt\" chunk\n");
+		Com_Printf( S_COLOR_RED "ERROR: Couldn't find valid \"fmt\" chunk\n");
 		return qfalse;
 	}
 
@@ -163,6 +163,18 @@ static qboolean S_ReadRIFFHeader(fileHandle_t file, snd_info_t *info)
 	FGetLittleShort(file);
 	bits = FGetLittleShort(file);
 
+	if ( info->channels < 1 || info->channels > 2 )
+	{
+		Com_Printf( S_COLOR_RED "ERROR: Invalid channel count %d\n", info->channels );
+		return qfalse;
+	}
+
+	if ( info->rate <= 0 )
+	{
+		Com_Printf( S_COLOR_RED "ERROR: Invalid sample rate %d\n", info->rate );
+		return qfalse;
+	}
+
 	if( bits < 8 )
 	{
 	  Com_Printf( S_COLOR_RED "ERROR: Less than 8 bit sound is not supported\n");
@@ -173,6 +185,7 @@ static qboolean S_ReadRIFFHeader(fileHandle_t file, snd_info_t *info)
 	info->dataofs = 0;
 
 	// Skip the rest of the format chunk if required
+	fmtlen = PAD( fmtlen, 2 );
 	if(fmtlen > 16)
 	{
 		fmtlen -= 16;

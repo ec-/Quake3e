@@ -486,15 +486,16 @@ static qboolean FindChunk(struct BufferedFile *BF, uint32_t ChunkType)
 		else
 		{
 			/*
-			 *  Skip the rest of the chunk.
+			 *  Skip the rest of the chunk (data + 4-byte CRC).
 			 */
 
-			if(Length)
+			if ( Length && !BufferedFileSkip( BF, Length ) )
 			{
-				if(!BufferedFileSkip(BF, Length + PNG_ChunkCRC_Size))
-				{
-					return(qfalse);
-				}  
+				return(qfalse);
+			}
+			if ( !BufferedFileSkip( BF, PNG_ChunkCRC_Size ) )
+			{
+				return(qfalse);
 			}
 		}
 	}
@@ -607,21 +608,29 @@ static uint32_t DecompressIDATs(struct BufferedFile *BF, uint8_t **Buffer)
 		BytesToRewind += PNG_ChunkHeader_Size;
 
 		/*
-		 *  Skip to next chunk
+		 *  Skip to next chunk (data + 4-byte CRC)
 		 */
 
-		if(Length)
+		if ( Length )
 		{
-			if(!BufferedFileSkip(BF, Length + PNG_ChunkCRC_Size))
+			if ( Length > (uint32_t)INT_MAX - CompressedDataLength ||
+				Length > (uint32_t)INT_MAX - (uint32_t)BytesToRewind ||
+				!BufferedFileSkip( BF, Length ) )
 			{
-				BufferedFileRewind(BF, BytesToRewind);
-
+				BufferedFileRewind( BF, BytesToRewind );
 				return((unsigned)-1);
 			}
 
-			BytesToRewind += Length + PNG_ChunkCRC_Size;
+			BytesToRewind += Length;
 			CompressedDataLength += Length;
-		} 
+		}
+
+		if ( !BufferedFileSkip( BF, PNG_ChunkCRC_Size ) )
+		{
+			BufferedFileRewind( BF, BytesToRewind );
+			return((unsigned)-1);
+		}
+		BytesToRewind += PNG_ChunkCRC_Size;
 	}
 
 	BufferedFileRewind(BF, BytesToRewind);
@@ -686,16 +695,16 @@ static uint32_t DecompressIDATs(struct BufferedFile *BF, uint8_t **Buffer)
 				return((unsigned)-1);
 			}
 
-			if(!BufferedFileSkip(BF, PNG_ChunkCRC_Size))
-			{
-				ri.Free(CompressedData); 
-
-				return((unsigned)-1);
-			}
-
 			memcpy(CompressedDataPtr, OrigCompressedData, Length);
 			CompressedDataPtr += Length;
-		} 
+		}
+
+		if(!BufferedFileSkip(BF, PNG_ChunkCRC_Size))
+		{
+			ri.Free(CompressedData); 
+
+			return((unsigned)-1);
+		}
 	}
 
 	/*
@@ -708,6 +717,13 @@ static uint32_t DecompressIDATs(struct BufferedFile *BF, uint8_t **Buffer)
 	/*
 	 *  The zlib header and checkvalue don't belong to the compressed data.
 	 */
+
+	if ( CompressedDataLength < PNG_ZlibHeader_Size + PNG_ZlibCheckValue_Size )
+	{
+		ri.Free( CompressedData );
+
+		return((unsigned)-1);
+	}
 
 	puffSrc    = CompressedData + PNG_ZlibHeader_Size;
 	puffSrcLen = CompressedDataLength - PNG_ZlibHeader_Size - PNG_ZlibCheckValue_Size;
