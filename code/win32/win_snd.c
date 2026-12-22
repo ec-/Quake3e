@@ -61,7 +61,7 @@ static qboolean IsWindows7OrGreater( void ) {
 	osver.dwOSVersionInfoSize = sizeof( RTL_OSVERSIONINFOEXW );
 
 	if ( rtl_get_version_f( &osver ) == 0 ) {
-		if ( osver.dwMajorVersion >= 7 )
+		if ( osver.dwMajorVersion > 6 || ( osver.dwMajorVersion == 6 && osver.dwMinorVersion >= 1 ) )
 			return qtrue;
 	}
 
@@ -397,13 +397,6 @@ static qboolean SNDDMA_InitWASAPI( void )
 		goto error1;
 	}
 
-	hr = pEnumerator->lpVtbl->RegisterEndpointNotificationCallback( pEnumerator, (IMMNotificationClient*) &notification_client );
-	if ( hr != S_OK )
-	{
-		Com_Printf( S_COLOR_YELLOW "WASAPI: RegisterEndpointNotificationCallback() failed\n" );
-		goto error2;
-	}
-
 	hr = pEnumerator->lpVtbl->GetDefaultAudioEndpoint( pEnumerator, eRender, eMultimedia, &iMMDevice );
 	if ( hr != S_OK )
 	{
@@ -418,6 +411,13 @@ static qboolean SNDDMA_InitWASAPI( void )
 	}
 
 	iMMDevice->lpVtbl->GetId( iMMDevice, &DeviceID );
+
+	hr = pEnumerator->lpVtbl->RegisterEndpointNotificationCallback( pEnumerator, (IMMNotificationClient*) &notification_client );
+	if ( hr != S_OK )
+	{
+		Com_Printf( S_COLOR_YELLOW "WASAPI: RegisterEndpointNotificationCallback() failed\n" );
+		goto error3;
+	}
 
 	hr = iMMDevice->lpVtbl->Activate( iMMDevice, &IID_IAudioClient, CLSCTX_ALL, 0, (void **)&iAudioClient );
 	if ( hr != S_OK )
@@ -464,7 +464,7 @@ static qboolean SNDDMA_InitWASAPI( void )
 		else
 		{
 			Com_Printf( S_COLOR_YELLOW "WASAPI: desired format is not supported\n" );
-			goto error3;
+			goto error4;
 		}
 	}
 
@@ -472,7 +472,7 @@ static qboolean SNDDMA_InitWASAPI( void )
 	if ( desiredFormat.Format.nChannels != 1 && desiredFormat.Format.nChannels != 2 )
 	{
 		Com_Printf( S_COLOR_YELLOW "WASAPI: unsupported channel count %i\n", desiredFormat.Format.nChannels );
-		goto error3;
+		goto error4;
 	}
 
 	switch ( desiredFormat.Format.wBitsPerSample )
@@ -482,7 +482,7 @@ static qboolean SNDDMA_InitWASAPI( void )
 			if ( !ValidFormat( &desiredFormat, WAVE_FORMAT_PCM, &PcmSubformatGuid ) )
 			{
 				Com_Printf( S_COLOR_YELLOW "WASAPI: unsupported format for %i-bit samples\n", desiredFormat.Format.wBitsPerSample );
-				goto error3;
+				goto error4;
 			}
 			isfloat = qfalse;
 			break;
@@ -490,13 +490,13 @@ static qboolean SNDDMA_InitWASAPI( void )
 			if ( !ValidFormat( &desiredFormat, WAVE_FORMAT_IEEE_FLOAT, &FloatSubformatGuid ) )
 			{
 				Com_Printf( S_COLOR_YELLOW "WASAPI: unsupported format for %i-bit samples\n", desiredFormat.Format.wBitsPerSample );
-				goto error3;
+				goto error4;
 			}
 			isfloat = qtrue;
 			break;
 		default:
 			Com_Printf( S_COLOR_YELLOW "WASAPI: unsupported sample count %i\n", desiredFormat.Format.wBitsPerSample );
-			goto error3;
+			goto error4;
 	}
 
 	if ( desiredFormat.Format.nSamplesPerSec != (DWORD) dma.speed )
@@ -505,7 +505,7 @@ static qboolean SNDDMA_InitWASAPI( void )
 		{
 			// Windows7+ is required for AUDCLNT_STREAMFLAGS_RATEADJUST
 			// we don't bother about Vista support and fall back to DirectSound
-			goto error3;
+			goto error4;
 		}
 
 		// use wasapi resampler
@@ -606,6 +606,11 @@ static qboolean SNDDMA_InitWASAPI( void )
 	Com_Printf( S_COLOR_YELLOW "WASAPI: mixer thread startup failed\n" );
 
 error7:
+	if ( hThread ) {
+		WaitForSingleObject( hThread, 10 * 1000 );
+		CloseHandle( hThread );
+		hThread = NULL;
+	}
 	if ( hInited )
 		CloseHandle( hInited );
 	hInited = NULL;
@@ -623,13 +628,13 @@ error3:
 	iMMDevice->lpVtbl->Release( iMMDevice ); iMMDevice = NULL;
 
 error2:
-	if ( DeviceID )
-		CoTaskMemFree( DeviceID );
-	DeviceID = NULL;
-
 	if ( notification_client.lpVtbl->QueryInterface ) {
 		pEnumerator->lpVtbl->UnregisterEndpointNotificationCallback( pEnumerator, (IMMNotificationClient *)&notification_client );
 	}
+
+	if ( DeviceID )
+		CoTaskMemFree( DeviceID );
+	DeviceID = NULL;
 
 	pEnumerator->lpVtbl->Release( pEnumerator ); pEnumerator = NULL;
 
@@ -668,12 +673,12 @@ static void Done_WASAPI( void )
 //error3:
 	iMMDevice->lpVtbl->Release( iMMDevice ); iMMDevice = NULL;
 //error2:
+	pEnumerator->lpVtbl->UnregisterEndpointNotificationCallback( pEnumerator, (IMMNotificationClient *) &notification_client );
+	pEnumerator->lpVtbl->Release( pEnumerator ); pEnumerator = NULL;
+
 	if ( DeviceID )
 		CoTaskMemFree( DeviceID );
 	DeviceID = NULL;
-
-	pEnumerator->lpVtbl->UnregisterEndpointNotificationCallback( pEnumerator, (IMMNotificationClient *) &notification_client );
-	pEnumerator->lpVtbl->Release( pEnumerator ); pEnumerator = NULL;
 
 // error1:
 	DeleteCriticalSection( &cs );
@@ -714,6 +719,8 @@ static const char *DSoundError( int error ) {
 SNDDMA_Shutdown
 ==================
 */
+static qboolean com_inited = qfalse;
+
 void SNDDMA_Shutdown( void ) {
 	Com_DPrintf( "Shutting down sound system\n" );
 #if USE_WASAPI
@@ -762,7 +769,10 @@ void SNDDMA_Shutdown( void ) {
 #endif
 	memset( &dma, 0, sizeof( dma ) );
 
-	CoUninitialize();
+	if ( com_inited ) {
+		CoUninitialize();
+		com_inited = qfalse;
+	}
 }
 
 
@@ -798,9 +808,10 @@ qboolean SNDDMA_Init( void ) {
 #if USE_WASAPI
 	wasapi_init = qfalse;
 #endif
-	if ( CoInitialize( NULL ) != S_OK ) {
+	if ( FAILED( CoInitialize( NULL ) ) ) {
 		return qfalse;
 	}
+	com_inited = qtrue;
 #if USE_WASAPI
 	if ( Q_stricmp( s_driver->string, "wasapi" ) == 0 && SNDDMA_InitWASAPI() ) {
 		dma.driver = "WASAPI";
@@ -814,6 +825,11 @@ qboolean SNDDMA_Init( void ) {
 		return qtrue;
 	} else {
 		dma.channels = 1; // to avoid division-by-zero in S_GetSoundTime()
+	}
+
+	if ( com_inited ) {
+		CoUninitialize();
+		com_inited = qfalse;
 	}
 
 	Com_DPrintf( "Failed\n" );

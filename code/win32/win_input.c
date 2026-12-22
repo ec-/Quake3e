@@ -484,6 +484,7 @@ static LPDIRECTINPUT		g_pdi;
 static LPDIRECTINPUTDEVICE	g_pMouse;
 
 static void IN_DIMouse( int *mx, int *my );
+static void IN_ShutdownDIMouse( void );
 
 /*
 ========================
@@ -537,6 +538,7 @@ static qboolean IN_InitDIMouse( void ) {
 
 	if (FAILED(hr)) {
 		Com_DPrintf ("Couldn't open DI mouse device\n");
+		IN_ShutdownDIMouse();
 		return qfalse;
 	}
 
@@ -545,6 +547,7 @@ static qboolean IN_InitDIMouse( void ) {
 
 	if (FAILED(hr)) 	{
 		Com_DPrintf ("Couldn't set DI mouse format\n");
+		IN_ShutdownDIMouse();
 		return qfalse;
 	}
 
@@ -555,6 +558,7 @@ static qboolean IN_InitDIMouse( void ) {
 	// https://zerowing.idsoftware.com/bugzilla/show_bug.cgi?id=50
 	if (FAILED(hr)) {
 		Com_DPrintf ("Couldn't set DI coop level\n");
+		IN_ShutdownDIMouse();
 		return qfalse;
 	}
 
@@ -568,6 +572,7 @@ static qboolean IN_InitDIMouse( void ) {
 
 	if (FAILED(hr)) {
 		Com_DPrintf ("Couldn't set DI buffersize\n");
+		IN_ShutdownDIMouse();
 		return qfalse;
 	}
 
@@ -720,7 +725,7 @@ static void IN_DIMouse( int *mx, int *my ) {
 	// read the raw delta counter and ignore
 	// the individual sample time / values
 	hr = IDirectInputDevice_GetDeviceState(g_pMouse,
-			sizeof(DIDEVICEOBJECTDATA), &state);
+			sizeof(state), &state);
 	if ( FAILED(hr) ) {
 		*mx = *my = 0;
 		return;
@@ -1490,8 +1495,10 @@ static void MIDI_NoteOn( int note, int velocity )
 {
 	int qkey;
 
-	if ( velocity == 0 )
+	if ( velocity == 0 ) {
 		MIDI_NoteOff( note );
+		return;
+	}
 
 	qkey = note - 60 + K_AUX1;
 
@@ -1574,10 +1581,18 @@ static void IN_StartupMIDI( void )
 	// enumerate MIDI IN devices
 	//
 	s_midiInfo.numDevices = midiInGetNumDevs();
+	if ( s_midiInfo.numDevices > MAX_MIDIIN_DEVICES ) {
+		s_midiInfo.numDevices = MAX_MIDIIN_DEVICES;
+	}
 
 	for ( i = 0; i < s_midiInfo.numDevices; i++ )
 	{
 		midiInGetDevCaps( i, &s_midiInfo.caps[i], sizeof( s_midiInfo.caps[i] ) );
+	}
+
+	if ( in_mididevice->integer < 0 || in_mididevice->integer >= s_midiInfo.numDevices ) {
+		Com_DPrintf( "WARNING: invalid MIDI device %d\n", in_mididevice->integer );
+		return;
 	}
 
 	//
@@ -1590,7 +1605,7 @@ static void IN_StartupMIDI( void )
 					 CALLBACK_FUNCTION ) != MMSYSERR_NOERROR )
 	{
 		Com_DPrintf( "WARNING: could not open MIDI device %d: '%s'\n",
-								in_mididevice->integer , s_midiInfo.caps[( int ) in_mididevice->value].szPname );
+								in_mididevice->integer , s_midiInfo.caps[in_mididevice->integer].szPname );
 		return;
 	}
 

@@ -340,8 +340,8 @@ static int Sys_ListExtFiles( const char *directory, const char *subdir, const ch
 					}
 				}
 			} while ( _findnext( findhandle, &findinfo ) == 0 );
+			_findclose( findhandle );
 		}
-		_findclose( findhandle );
 	}
 
 	Q_strcat( search, sizeof( search ), extension );
@@ -703,7 +703,7 @@ Restore gamma and hide fullscreen window in case of crash
 static LONG WINAPI ExceptionFilter( struct _EXCEPTION_POINTERS *ExceptionInfo )
 {
 #ifndef DEDICATED
-	if ( com_dedicated->integer == 0 ) {
+	if ( !com_dedicated || com_dedicated->integer == 0 ) {
 		extern cvar_t *com_cl_running;
 		if ( com_cl_running  && com_cl_running->integer ) {
 			// assume we can restart client module
