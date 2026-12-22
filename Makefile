@@ -1522,6 +1522,11 @@ install: release
 		fi \
 	done
 
+ifeq ($(PLATFORM),darwin)
+app: release
+	./make-macosx-app.sh release $(ARCH)
+endif
+
 clean: clean-debug clean-release
 
 clean2:
@@ -1550,6 +1555,6 @@ ifneq ($(strip $(D_FILES)),)
  include $(D_FILES)
 endif
 
-.PHONY: all clean clean2 clean-debug clean-release copyfiles \
+.PHONY: all app clean clean2 clean-debug clean-release copyfiles \
 	debug default dist distclean makedirs release \
 	targets tools toolsclean

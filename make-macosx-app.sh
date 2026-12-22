@@ -56,6 +56,13 @@ if [ "$2" != "" ]; then
 	fi
 fi
 
+cd "$(dirname "$0")" || exit 1
+
+if [ ! -f Makefile ]; then
+	echo "$0 must be run from the quake3e build directory"
+	exit 1
+fi
+
 # symlinkArch() creates a symlink with the architecture suffix.
 # meant for universal binaries, but also handles the way this script generates
 # application bundles for a single architecture as well.
@@ -193,13 +200,6 @@ for ARCH in $SEARCH_ARCHS; do
 done
 
 # final preparations and checks before attempting to make the application bundle
-cd `dirname $0`
-
-if [ ! -f Makefile ]; then
-	echo "$0 must be run from the quake3e build directory"
-	exit 1
-fi
-
 if [ "${Q3E_CLIENT_ARCHS}" == "" ]; then
 	echo "$0: no quake3e binary architectures were found for target '${TARGET_NAME}'"
 	exit 1
@@ -265,9 +265,13 @@ PLIST="<?xml version=\"1.0\" encoding=\"UTF-8\"?>
     <key>CFBundleVersion</key>
     <string>${Q3E_VERSION}</string>
     <key>CGDisableCoalescedUpdates</key>
-    <true/>
+    <true/>"
+
+if [ -n "${MACOSX_DEPLOYMENT_TARGET}" ]; then
+PLIST="${PLIST}
     <key>LSMinimumSystemVersion</key>
     <string>${MACOSX_DEPLOYMENT_TARGET}</string>"
+fi
 
 PLIST="${PLIST}
     <key>NSHumanReadableCopyright</key>
@@ -314,4 +318,15 @@ function action()
 
 # executables
 action "${BUNDLEBINDIR}/${EXECUTABLE_NAME}"				"${Q3E_CLIENT_ARCHS}"
-action "${BUNDLEBINDIR}/${DEDICATED_NAME}"				"${Q3E_SERVER_ARCHS}"
+if [ -n "${Q3E_SERVER_ARCHS}" ]; then
+	action "${BUNDLEBINDIR}/${DEDICATED_NAME}"			"${Q3E_SERVER_ARCHS}"
+fi
+
+# modular renderer libraries (arch-suffixed, loaded alongside executable)
+for ARCH in ${VALID_ARCHS}; do
+	for DYLIB in "${OBJROOT}/${TARGET_NAME}-darwin-${ARCH}"/quake3e_*_${ARCH}.dylib; do
+		if [ -e "${DYLIB}" ]; then
+			cp "${DYLIB}" "${BUNDLEBINDIR}/" || exit 1
+		fi
+	done
+done
