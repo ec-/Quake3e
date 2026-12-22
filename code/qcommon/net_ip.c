@@ -585,6 +585,8 @@ const char *NET_AdrToString( const netadr_t *a )
 		NetadrToSockadr( a, &sadr );
 		Sys_SockaddrToString( s, sizeof(s), &sadr );
 	}
+	else
+		s[0] = '\0';
 
 	return s;
 }
@@ -604,6 +606,8 @@ const char *NET_AdrToStringwPort( const netadr_t *a )
 	else if(a->type == NA_IP6)
 		Com_sprintf(s, sizeof(s), "[%s]:%hu", NET_AdrToString(a), ntohs(a->port));
 #endif
+	else
+		s[0] = '\0';
 
 	return s;
 }
@@ -996,6 +1000,7 @@ static SOCKET NET_IPSocket( const char *net_interface, int port, int *err ) {
 	}
 
 	if( !net_interface || !net_interface[0]) {
+		memset( &address, 0, sizeof( address ) );
 		address.sin_family = AF_INET;
 		address.sin_addr.s_addr = INADDR_ANY;
 	}
@@ -1078,6 +1083,7 @@ static SOCKET NET_IP6Socket( const char *net_interface, int port, struct sockadd
 #endif
 
 	if( !net_interface || !net_interface[0]) {
+		memset( &address, 0, sizeof( address ) );
 		address.sin6_family = AF_INET6;
 		address.sin6_addr = in6addr_any;
 	}
@@ -1240,14 +1246,14 @@ static void NET_OpenSocks( int port ) {
 
 	if ( !Sys_StringToSockaddr( net_socksServer->string, (sockaddr_t*)&address, sizeof( address ), AF_INET, SOCK_STREAM ) ) {
 		Com_Printf( "WARNING: %s failed\n", __func__ );
-		return;
+		goto fail;
 	}
 
 	address.sin_port = htons( net_socksPort->integer );
 
 	if ( connect( socks_socket, ( struct sockaddr * )&address, sizeof( struct sockaddr_in ) ) == SOCKET_ERROR ) {
 		Com_Printf( "%s: connect: %s\n", __func__, NET_ErrorString() );
-		return;
+		goto fail;
 	}
 
 	buf[0] = 5;	// SOCKS version
@@ -1266,18 +1272,18 @@ static void NET_OpenSocks( int port ) {
 
 	if ( send( socks_socket, (void *)buf, len, 0 ) == SOCKET_ERROR ) {
 		Com_Printf( "%s: send: %s\n", __func__, NET_ErrorString() );
-		return;
+		goto fail;
 	}
 
 	// get the response
 	len = recv( socks_socket, (void *)buf, 32, 0 );
 	if ( len == SOCKET_ERROR ) {
 		Com_Printf( "%s: recv: %s\n", __func__, NET_ErrorString() );
-		return;
+		goto fail;
 	}
 	if ( len != 2 || buf[0] != 5 ) {
 		Com_Printf( "%s: bad auth.method response\n", __func__ );
-		return;
+		goto fail;
 	}
 
 	switch ( buf[1] ) {
@@ -1286,7 +1292,7 @@ static void NET_OpenSocks( int port ) {
 			break;
 		default:
 			Com_Printf( "%s: unsupported auth.method\n", __func__ );
-			return;
+			goto fail;
 	}
 
 	// do username/password authentication if needed
@@ -1316,18 +1322,18 @@ static void NET_OpenSocks( int port ) {
 		// send it
 		if ( send( socks_socket, (void *)buf, 3 + ulen + plen, 0 ) == SOCKET_ERROR ) {
 			Com_Printf( "%s: send: %s\n", __func__, NET_ErrorString() );
-			return;
+			goto fail;
 		}
 
 		// get the response
 		len = recv( socks_socket, (void *)buf, 64, 0 );
 		if ( len == SOCKET_ERROR ) {
 			Com_Printf( "%s: recv: %s\n", __func__, NET_ErrorString() );
-			return;
+			goto fail;
 		}
-		if ( len != 2 || buf[0] != 1 ) {
+		if ( len != 2 || buf[0] != 1 || buf[1] != 0 ) {
 			Com_Printf( "%s: bad auth response\n", __func__ );
-			return;
+			goto fail;
 		}
 	}
 
@@ -1340,28 +1346,28 @@ static void NET_OpenSocks( int port ) {
 	cmd.u.v4.port = htons( port );
 	if ( send( socks_socket, (void *)&cmd, 10, 0 ) == SOCKET_ERROR ) {
 		Com_Printf( "%s: send: %s\n", __func__, NET_ErrorString() );
-		return;
+		goto fail;
 	}
 
 	// get the response
 	len = recv( socks_socket, (void *)&cmd, sizeof( cmd ), 0 );
 	if ( len == SOCKET_ERROR ) {
 		Com_Printf( "%s: recv: %s\n", __func__, NET_ErrorString() );
-		return;
+		goto fail;
 	}
 	if ( len < 10 || cmd.version != 5 ) {
 		Com_Printf( "%s: bad response\n", __func__ );
-		return;
+		goto fail;
 	}
 
 	// check completion code
 	if ( cmd.command != 0 ) {
 		Com_Printf( "%s: request denied: %i\n", __func__, cmd.command );
-		return;
+		goto fail;
 	}
 	if ( cmd.addrtype != 1 ) {
 		Com_Printf( "%s: relay address is not IPV4: %i\n", __func__, cmd.addrtype );
-		return;
+		goto fail;
 	}
 
 	memset( &socksRelayAddr, 0, sizeof( socksRelayAddr ) );
@@ -1371,6 +1377,11 @@ static void NET_OpenSocks( int port ) {
 	socksRelayAddr.v4.sin_port = cmd.u.v4.port;
 
 	usingSocks = qtrue;
+	return;
+
+fail:
+	closesocket( socks_socket );
+	socks_socket = INVALID_SOCKET;
 }
 
 
@@ -1439,7 +1450,7 @@ static void NET_GetLocalAddress( void )
 		for( search = ifap; search; search = search->ifa_next )
 		{
 			// Only add interfaces that are up.
-			if ( ifap->ifa_flags & IFF_UP )
+			if ( search->ifa_flags & IFF_UP )
 				NET_AddLocalAddress( search->ifa_name, search->ifa_addr, search->ifa_netmask );
 		}
 
@@ -1535,6 +1546,7 @@ static void NET_GetLocalAddress( void ) {
 		for ( search = res; search; search = search->ai_next )
 		{
 			if ( search->ai_family == AF_INET ) {
+				memset(&mask4.sin_addr.s_addr, 0xFF, sizeof(mask4.sin_addr.s_addr));
 				NET_FindNetMask4( search->ai_addr, (struct sockaddr*)&mask4 );
 				NET_AddLocalAddress( "", search->ai_addr, (struct sockaddr*)&mask4 );
 				continue;
@@ -1938,6 +1950,14 @@ qboolean NET_Sleep( int timeout )
 
 		if ( highestfd == INVALID_SOCKET || ip6_socket > highestfd )
 			highestfd = ip6_socket;
+	}
+
+	if ( multicast6_socket != INVALID_SOCKET && multicast6_socket != ip6_socket )
+	{
+		FD_SET( multicast6_socket, &fdr );
+
+		if ( highestfd == INVALID_SOCKET || multicast6_socket > highestfd )
+			highestfd = multicast6_socket;
 	}
 #endif
 
