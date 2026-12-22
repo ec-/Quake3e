@@ -205,6 +205,13 @@ static float CL_KeyState( kbutton_t *key ) {
 			msec += com_frameTime - key->downtime;
 		}
 		key->downtime = com_frameTime;
+
+		// This may happen at frametimes below one millisecond or when user just happened
+		// to press a key at the same millisecond as frame started. Anyways, we're
+		// out of precision and should return non-zero value to indicate pressed key.
+		if ( msec < 1 ) {
+			msec = 1;
+		}
 	}
 
 #if 0
