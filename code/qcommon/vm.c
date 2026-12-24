@@ -695,7 +695,7 @@ static char *VM_ValidateHeader( vmHeader_t *header, uint32_t fileSize )
 	}
 
 	// truncated
-	if ( fileSize < sizeof( vmHeader_t ) && LittleLong( header->vmMagic ) != VM_MAGIC_VER2 ) {
+	if ( fileSize < sizeof( vmHeader_t ) && LittleLong( header->vmMagic ) == VM_MAGIC_VER2 ) {
 		sprintf( errMsg, "truncated image header (%i bytes long)", fileSize );
 		return errMsg;
 	}
@@ -1276,18 +1276,26 @@ const char *VM_CheckInstructions( instruction_t *buf,
 		opStack += m;
 		if ( m >= 0 ) {
 			// do some FPU type promotion for more efficient loads
-			if ( ci->fpu && ci->op != OP_CVIF ) {
+			if ( ci->fpu && ci->op != OP_CVIF && opStackPtr[ opStack / 4 ] ) {
 				opStackPtr[ opStack / 4 ]->fpu = 1;
 			}
 			opStackPtr[ opStack >> 2 ] = ci;
 		} else {
 			if ( ci->fpu ) {
 				if ( m <= -8 ) {
-					opStackPtr[ opStack / 4 + 1 ]->fpu = 1;
-					opStackPtr[ opStack / 4 + 2 ]->fpu = 1;
+					if ( opStackPtr[ opStack / 4 + 1 ] ) {
+						opStackPtr[ opStack / 4 + 1 ]->fpu = 1;
+					}
+					if ( opStackPtr[ opStack / 4 + 2 ] ) {
+						opStackPtr[ opStack / 4 + 2 ]->fpu = 1;
+					}
 				} else {
-					opStackPtr[ opStack / 4 + 0 ]->fpu = 1;
-					opStackPtr[ opStack / 4 + 1 ]->fpu = 1;
+					if ( opStackPtr[ opStack / 4 + 0 ] ) {
+						opStackPtr[ opStack / 4 + 0 ]->fpu = 1;
+					}
+					if ( opStackPtr[ opStack / 4 + 1 ] ) {
+						opStackPtr[ opStack / 4 + 1 ]->fpu = 1;
+					}
 				}
 			} else {
 				if ( m <= -8 ) {
@@ -1546,7 +1554,7 @@ const char *VM_CheckInstructions( instruction_t *buf,
 
 		if ( ci->op == OP_STORE4 || ci->op == OP_STORE2 || ci->op == OP_STORE1 ) {
 			instruction_t *x = opStackPtr[ opStack / 4 + 1 ];
-			if ( x->op == OP_CONST || x->op == OP_LOCAL ) {
+			if ( x && ( x->op == OP_CONST || x->op == OP_LOCAL ) ) {
 				if ( safe_address( x, proc, dataLength ) ) {
 					ci->safe = 1;
 					safe_stores++;
@@ -1565,19 +1573,19 @@ const char *VM_CheckInstructions( instruction_t *buf,
 			instruction_t *dst = opStackPtr[ opStack / 4 + 1 ];
 			int safe = 0;
 			v = ci->value;
-			if ( v >= dataLength ) {
+			if ( v < 0 || v >= dataLength ) {
 				sprintf( errBuf, "bad count %i for block copy at %i", v, i - 1 );
 				return errBuf;
 			}
-			if ( src->op == OP_LOCAL || src->op == OP_CONST ) {
+			if ( src && ( src->op == OP_LOCAL || src->op == OP_CONST ) ) {
 				if ( !safe_address( src, proc, dataLength ) ) {
-					sprintf( errBuf, "bad src for block copy at %i", (int)(dst - buf) );
+					sprintf( errBuf, "bad src for block copy at %i", (int)(src - buf) );
 					return errBuf;
 				}
 				src->safe = 1;
 				safe++;
 			}
-			if ( dst->op == OP_LOCAL || dst->op == OP_CONST ) {
+			if ( dst && ( dst->op == OP_LOCAL || dst->op == OP_CONST ) ) {
 				if ( !safe_address( dst, proc, dataLength ) ) {
 					sprintf( errBuf, "bad dst for block copy at %i", (int)(dst - buf) );
 					return errBuf;

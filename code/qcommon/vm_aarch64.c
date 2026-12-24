@@ -1231,13 +1231,17 @@ static void emitBlockCopyFunc( vm_t *vm )
 	emit(AND32(R0, R0, rDATAMASK)); // r0 &= dataMask
 	emit(AND32(R1, R1, rDATAMASK)); // r1 &= dataMask
 
-	emit(ADD32(R3, R0, R2));        // r3 = r0 + r2
-	emit(AND32(R3, R3, rDATAMASK)); // r3 &= dataMask
-	emit(SUB32(R2, R3, R0));        // r2 = r3 - r0
+	emit(ADD32i(R3, rDATAMASK, 1)); // r3 = dataLength
+	emit(SUB32(R3, R3, R0));        // r3 = dataLength - r0 (maxSrc)
+	emit(CMP32(R2, R3));
+	emit(Bcond(LS, +8));            // skip if r2 <= maxSrc
+	emit(MOV32(R2, R3));            // r2 = maxSrc
 
-	emit(ADD32(R3, R1, R2));        // r3 = r1 + r2
-	emit(AND32(R3, R3, rDATAMASK)); // r3 &= dataMask
-	emit(SUB32(R2, R3, R1));        // r2 = r3 - r1
+	emit(ADD32i(R3, rDATAMASK, 1)); // r3 = dataLength
+	emit(SUB32(R3, R3, R1));        // r3 = dataLength - r1 (maxDst)
+	emit(CMP32(R2, R3));
+	emit(Bcond(LS, +8));            // skip if r2 <= maxDst
+	emit(MOV32(R2, R3));            // r2 = maxDst
 
 	emit(ADD64(R0, R0, rDATABASE)); // r0 += dataBase
 	emit(ADD64(R1, R1, rDATABASE)); // r1 += dataBase

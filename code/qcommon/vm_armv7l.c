@@ -917,13 +917,15 @@ static void emitBlockCopyFunc( vm_t *vm )
 	emit(AND(R0, R0, rDATAMASK)); // r0 &= dataMask
 	emit(AND(R1, R1, rDATAMASK)); // r1 &= dataMask
 
-	emit(ADD(R3, R0, R2));        // r3 = r0 + r2
-	emit(AND(R3, R3, rDATAMASK)); // r3 &= dataMask
-	emit(SUB(R2, R3, R0));        // r2 = r3 - r0
+	emit(ADDi(R3, rDATAMASK, 1));      // r3 = dataLength
+	emit(SUB(R3, R3, R0));             // r3 = dataLength - r0 (maxSrc)
+	emit(CMP(R2, R3));
+	emit(cond(HI, MOV(R2, R3)));       // if (r2 > maxSrc) r2 = maxSrc
 
-	emit(ADD(R3, R1, R2));        // r3 = r1 + r2
-	emit(AND(R3, R3, rDATAMASK)); // r3 &= dataMask
-	emit(SUB(R2, R3, R1));        // r2 = r3 - r1
+	emit(ADDi(R3, rDATAMASK, 1));      // r3 = dataLength
+	emit(SUB(R3, R3, R1));             // r3 = dataLength - r1 (maxDst)
+	emit(CMP(R2, R3));
+	emit(cond(HI, MOV(R2, R3)));       // if (r2 > maxDst) r2 = maxDst
 
 	emit(ADD(R0, R0, rDATABASE)); // r0 += dataBase
 	emit(ADD(R1, R1, rDATABASE)); // r1 += dataBase

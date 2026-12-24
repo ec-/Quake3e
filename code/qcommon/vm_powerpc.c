@@ -1362,14 +1362,18 @@ static void emitBlockCopyFunc( vm_t *vm )
 	emit( PPC_AND( R3, R3, rDATAMASK ) );
 	emit( PPC_AND( R4, R4, rDATAMASK ) );
 
-	// Clamp count: src + count must not exceed dataMask+1
-	emit( PPC_ADD( R6, R3, R5 ) );         // R6 = src + count
-	emit( PPC_AND( R6, R6, rDATAMASK ) );  // R6 &= dataMask
-	emit( PPC_SUB( R5, R6, R3 ) );         // count = R6 - src
+	// Clamp count: src + count and dst + count must not exceed dataMask+1
+	emit( PPC_ADDI( R6, rDATAMASK, 1 ) );  // R6 = dataLength
+	emit( PPC_SUB( R6, R6, R3 ) );         // R6 = dataLength - src (maxSrc)
+	emit( PPC_CMPLW( 0, R5, R6 ) );        // unsigned compare count vs maxSrc
+	emit( PPC_BLE( +8 ) );                 // skip if count <= maxSrc
+	emit( PPC_MR( R5, R6 ) );              // count = maxSrc
 
-	emit( PPC_ADD( R6, R4, R5 ) );         // R6 = dst + count
-	emit( PPC_AND( R6, R6, rDATAMASK ) );  // R6 &= dataMask
-	emit( PPC_SUB( R5, R6, R4 ) );         // count = R6 - dst
+	emit( PPC_ADDI( R6, rDATAMASK, 1 ) );  // R6 = dataLength
+	emit( PPC_SUB( R6, R6, R4 ) );         // R6 = dataLength - dst (maxDst)
+	emit( PPC_CMPLW( 0, R5, R6 ) );        // unsigned compare count vs maxDst
+	emit( PPC_BLE( +8 ) );                 // skip if count <= maxDst
+	emit( PPC_MR( R5, R6 ) );              // count = maxDst
 
 	// Convert offsets to pointers
 	emit( PPC_ADD( R3, R3, rDATABASE ) );  // src = src + dataBase
