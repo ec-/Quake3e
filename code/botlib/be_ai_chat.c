@@ -560,8 +560,9 @@ static void StringReplaceWords( char *string, int size, const char *synonym, con
 	str = (char *) StringContainsWord( string, synonym );
 
 	//if the synonym occurred in the string
-	while ( str && str + replen < endp )
+	while ( str )
 	{
+		size_t taillen = strlen( str + synlen ) + 1;
 		//if the synonym isn't part of the replacement which is already in the string
 		//useful for abbreviations
 		str2 = StringContainsWord( string, replacement );
@@ -574,13 +575,17 @@ static void StringReplaceWords( char *string, int size, const char *synonym, con
 
 		if ( !str2 )
 		{
-			memmove( str + replen, str + synlen, strlen( str + synlen ) + 1 );
+			if ( str + replen + taillen > endp )
+				break;
+			memmove( str + replen, str + synlen, taillen );
 			//append the synonym replacement
 			Com_Memcpy( str, replacement, replen );
+			str = (char *) StringContainsWord( str + replen, synonym );
 		}
-
-		//find the next synonym in the string
-		str = (char *) StringContainsWord( str + replen, synonym );
+		else
+		{
+			str = (char *) StringContainsWord( str + synlen, synonym );
+		}
 	} //end if
 } //end of the function StringReplaceWords
 #if 0

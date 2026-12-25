@@ -207,6 +207,8 @@ Use <b>\cl_aviPipeFormat</b> to control encoder parameters passed to ffmpeg, see
 -preset medium -crf 23 -c:v libx264 -flags +cgop -pix_fmt yuvj420p -bf 2 -c:a aac -strict -2 -b:a 160k -movflags faststart</pre>
 If you need higher bitrate - decrease <b>-crf</b> parameter, if you need better compression at cost of cpu time - set <b>-preset</b> to <i>slow</i> or <i>slower</i>.<br>
 <br>
+Only a fixed list of "-option value" pairs is accepted there, options that can name other files, like <b>-i</b> or <b>-vf</b>, are not.<br>
+<br>
 And since ffmpeg can utilize all available CPU cores for faster encoding - make sure you have <b>\com_affinityMask</b> set to 0.
 <br>
 <br>

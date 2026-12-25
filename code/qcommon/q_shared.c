@@ -1912,39 +1912,35 @@ NOT suitable for big infostrings
 */
 void Info_Tokenize( const char *s )
 {
-	static char tokenBuffer[ MAX_INFO_STRING ];
+	static char tokenBuffer[ MAX_INFO_STRING + 1 ]; // a last key without value needs one more '\0'
+	const char *key;
 	char *o = tokenBuffer;
 
 	info_tokens = 0;
-	*o = '\0';
 
-	for ( ;; )
+	while ( *s != '\0' )
 	{
-		while ( *s == '\\' ) // skip leading/trailing separators
+		// skip exactly one separator, all other Info_* functions do the same,
+		// so "\\a\b" is the value "a" for an empty key and not the key "a"
+		if ( *s == '\\' )
 			s++;
 
-		if ( *s == '\0' )
-			break;
-
-		info_keys[ info_tokens ] = o;
-		while ( *s != '\\' )
-		{
-			if ( *s == '\0' )
-			{
-				*o = '\0'; // terminate key
-				info_values[ info_tokens++ ] = o;
-				return;
-			}
-			*o++ = *s++;
-		}
-		*o++ = '\0'; // terminate key
-		s++; // skip '\\'
-
-		info_values[ info_tokens++ ] = o;
+		key = o;
 		while ( *s != '\\' && *s != '\0' )
-		{
 			*o++ = *s++;
+		*o++ = '\0';
+
+		if ( *s == '\\' )
+			s++;
+
+		if ( *key != '\0' )
+		{
+			info_keys[ info_tokens ] = key;
+			info_values[ info_tokens++ ] = o;
 		}
+
+		while ( *s != '\\' && *s != '\0' )
+			*o++ = *s++;
 		*o++ = '\0';
 	}
 }

@@ -858,6 +858,7 @@ void FS_PureServerSetLoadedPaks( const char *pakSums, const char *pakNames );
 qboolean FS_IsPureChecksum( int sum );
 
 qboolean FS_InvalidGameDir( const char *gamedir );
+qboolean FS_CheckDirTraversal( const char *checkdir );
 qboolean FS_idPak( const char *pak, const char *base, int numPaks );
 qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring );
 
@@ -895,8 +896,10 @@ qboolean FS_CreatePath( const char *ospath );
 
 // AVI pipes
 
-fileHandle_t FS_PipeOpenWrite( const char *cmd, const char *filename );
+#ifndef _WIN32
+fileHandle_t FS_PipeOpenWrite( const char **argv, const char *filename );
 void FS_PipeClose( fileHandle_t f );
+#endif
 
 
 /*

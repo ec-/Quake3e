@@ -27,6 +27,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 #define MAX_RIFF_CHUNKS 16
 
+#define MAX_PIPE_ARGS ( MAX_CVAR_VALUE_STRING / 2 )
+
 #ifdef _WIN32
 #include <windows.h>
 #define USE_WIN32_NAMED_PIPES
@@ -355,28 +357,65 @@ static void CL_WriteAVIHeader( void )
 }
 
 
-qboolean CL_ValidatePipeFormat( const char *s )
+// ffmpeg options that can be used in cl_aviPipeFormat, every one of them takes a single value.
+// Downloaded game code can change that cvar, so don't add options that accept
+// file names, filters, muxers or codec-specific parameter lists.
+static const char *pipeOptions[] = {
+	"ac", "acodec", "application", "aq-mode", "ar", "b", "b_strategy", "bf", "bufsize",
+	"c", "codec", "color_primaries", "color_range", "color_trc", "colorspace",
+	"compression_level", "cpu-used", "cq", "crf", "deadline", "flags", "g", "keyint_min",
+	"level", "maxrate", "minrate", "movflags", "multipass", "pix_fmt", "preset", "profile",
+	"q", "qmax", "qmin", "qp", "quality", "r", "rc", "rc-lookahead", "refs", "row-mt", "s",
+	"sc_threshold", "spatial-aq", "strict", "tag", "temporal-aq", "threads", "tune",
+	"usage", "vbr", "vcodec"
+};
+
+
+/*
+===============
+CL_ValidatePipeFormat
+
+Accepts only a list of "-option[:stream] value" pairs
+===============
+*/
+qboolean CL_ValidatePipeFormat( const char *format )
 {
-	int p = 0;
-	while ( *s != '\0' )
+	char buf[MAX_CVAR_VALUE_STRING];
+	char *args[MAX_PIPE_ARGS];
+	const char *s;
+	int i, n, argc;
+
+	// windows passes all arguments in one string, don't let them be split differently there
+	for ( s = format; *s != '\0'; s++ )
 	{
-		// deny directory traversal patterns
-		if ( *s == '.' && *(s+1) == '.' && ( *(s+2) == PATH_SEP || *(s+2) == PATH_SEP_FOREIGN ) )
+		if ( *s < ' ' || *s == '"' )
 			return qfalse;
-		// deny "::"
-		if ( *s == ':' && *(s+1) == ':' )
-			return qfalse;
-		// deny redirections/special characters
-		if ( *s == '>' || *s == '&' )
-			return qfalse;
-		// single '|' can be used to specify extension
-		if ( *s == '|' )
-			p++;
-		s++;
 	}
-	if ( p > 1 ) {
+
+	Q_strncpyz( buf, format, sizeof( buf ) );
+	argc = Com_Split( buf, args, ARRAY_LEN( args ), ' ' );
+	if ( argc & 1 )
 		return qfalse;
+
+	for ( i = 0; i < argc; i += 2 )
+	{
+		char *stream = strchr( args[i], ':' );
+		if ( stream )
+			*stream = '\0';
+
+		for ( n = 0; n < ARRAY_LEN( pipeOptions ); n++ )
+		{
+			if ( args[i][0] == '-' && !strcmp( args[i] + 1, pipeOptions[n] ) )
+				break;
+		}
+
+		if ( n == ARRAY_LEN( pipeOptions ) )
+		{
+			Com_Printf( S_COLOR_YELLOW "ffmpeg option '%s' is not supported\n", args[i] );
+			return qfalse;
+		}
 	}
+
 	return qtrue;
 }
 
@@ -393,6 +432,10 @@ If pipeFormat is non-null/non-empty then open ffmpeg encoder stream redirection
 qboolean CL_OpenAVIForWriting( const char *fileName, const char *pipeFormat, qboolean reopen )
 {
 	if ( afd.fileOpen )
+		return qfalse;
+
+	// both names can come from a server and are passed to ffmpeg
+	if ( pipeFormat != NULL && ( FS_CheckDirTraversal( fileName ) || strchr( fileName, '"' ) || strchr( FS_GetCurrentGameDir(), '"' ) ) )
 		return qfalse;
 
 	if ( reopen )
@@ -508,11 +551,16 @@ qboolean CL_OpenAVIForWriting( const char *fileName, const char *pipeFormat, qbo
 			return qfalse;
 		}
 #else // ! USE_WIN32_NAMED_PIPES
-		char cmd[MAX_OSPATH*3];
-		const char *cmd_fmt = "ffmpeg -threads 0 -f avi -i - -y %s \"%s\" 2> \"%s-log.txt\"";
-		Com_sprintf( cmd, sizeof( cmd ), cmd_fmt, pipeFormat, ospath, ospath );
+		const char *argv[ 8 + MAX_PIPE_ARGS + 2 ] = { "ffmpeg", "-threads", "0", "-f", "avi", "-i", "-", "-y" };
+		char args[MAX_CVAR_VALUE_STRING];
+		int argc = 8;
 
-		if ( (afd.f = FS_PipeOpenWrite( cmd, fileName )) == FS_INVALID_HANDLE )
+		Q_strncpyz( args, pipeFormat, sizeof( args ) );
+		argc += Com_Split( args, (char **)argv + argc, MAX_PIPE_ARGS, ' ' );
+		argv[ argc++ ] = ospath;
+		argv[ argc ] = NULL;
+
+		if ( (afd.f = FS_PipeOpenWrite( argv, fileName )) == FS_INVALID_HANDLE )
 			return qfalse;
 #endif
 	}
@@ -820,12 +868,10 @@ qboolean CL_CloseAVI( qboolean reopen )
 	if ( afd.pipe )
 	{
 		Com_DPrintf( "Wrote %d:%d frames to pipe %s\n", afd.numVideoFrames, afd.numAudioFrames, afd.fileName );
-		if ( afd.f != FS_INVALID_HANDLE )
-		{
-			FS_FCloseFile( afd.f );
-			afd.f = FS_INVALID_HANDLE;
-		}
-#ifdef USE_WIN32_NAMED_PIPES
+#ifndef USE_WIN32_NAMED_PIPES
+		FS_PipeClose( afd.f );
+		afd.f = FS_INVALID_HANDLE;
+#else
 		if ( WIN32_HANDLE_VALID( afd.ffmpeg.hNamedPipe ) )
 		{
 			FlushFileBuffers( afd.ffmpeg.hNamedPipe );

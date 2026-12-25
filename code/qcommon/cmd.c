@@ -287,12 +287,10 @@ void Cbuf_Execute( void )
 					else if ( !in_slash_comment && text[i] == '/' && text[i+1] == '*' )
 						in_star_comment = qtrue;
 					else if ( in_star_comment && text[i] == '*' && text[i+1] == '/' ) {
+						// a comment is only whitespace: what follows it still belongs to
+						// the same command, otherwise "map x /*/ quit" is two commands
 						in_star_comment = qfalse;
-						// If we are in a star comment, then the part after it is valid
-						// Note: This will cause it to NUL out the terminating '/'
-						// but ExecuteString doesn't require it anyway.
 						i++;
-						break;
 					}
 				}
 				if ( !in_slash_comment && !in_star_comment && text[i] == ';')

@@ -3568,11 +3568,6 @@ static void CL_Video_f( void )
 		char *e;
 		ext = "mp4"; // default pipe extension
 
-		if ( !CL_ValidatePipeFormat( cl_aviPipeFormat->string ) ) {
-			Com_Printf( S_COLOR_ERROR "Invalid video-pipe format: %s\n", cl_aviPipeFormat->string );
-			return;
-		}
-
 		// search for an extension after '|' char, pipe format will be cut at this point
 		Q_strncpyz( pipeFormat, cl_aviPipeFormat->string, sizeof( pipeFormat ) );
 		e = strchr( pipeFormat, '|' );
@@ -3594,6 +3589,11 @@ static void CL_Video_f( void )
 				}
 				e[len + 1] = '\0';
 			}
+		}
+
+		if ( !CL_ValidatePipeFormat( pipeFormat ) ) {
+			Com_Printf( S_COLOR_ERROR "Invalid video-pipe format: %s\n", pipeFormat );
+			return;
 		}
 	} else {
 		ext = "avi";

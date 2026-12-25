@@ -741,6 +741,13 @@ static void SV_ReloadFilters( const char *filename, filter_node_t *new_node )
 	static fileTime_t loaded_mtime;
 	const char *ospath;
 
+	if ( FS_CheckDirTraversal( filename ) || !FS_AllowedExtension( filename, qfalse, NULL ) )
+	{
+		Com_Printf( S_COLOR_YELLOW "WARNING: '%s' is not allowed as a filter file\n", filename );
+		free_nodes( new_node );
+		return;
+	}
+
 	if ( *filename && ( tempCount || new_node ) )
 	{
 		fileTime_t curr_ctime, curr_mtime;
