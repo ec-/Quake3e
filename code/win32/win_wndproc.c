@@ -1054,6 +1054,43 @@ char *Sys_GetClipboardData( void ) {
 
 /*
 ================
+Sys_SetClipboardData
+================
+*/
+void Sys_SetClipboardData( const char *text )
+{
+	int wlen;
+	HGLOBAL hMem;
+
+	if ( !text || !text[0] )
+		return;
+
+	if ( !OpenClipboard( g_wv.hWnd ) )
+		return;
+
+	EmptyClipboard();
+
+	wlen = MultiByteToWideChar( CP_UTF8, 0, text, -1, NULL, 0 );
+	if ( wlen > 0 ) {
+		hMem = GlobalAlloc( GMEM_MOVEABLE | GMEM_DDESHARE, wlen * sizeof( WCHAR ) );
+		if ( hMem != NULL ) {
+			WCHAR *wptr = (WCHAR *)GlobalLock( hMem );
+			if ( wptr != NULL ) {
+				MultiByteToWideChar( CP_UTF8, 0, text, -1, wptr, wlen );
+				GlobalUnlock( hMem );
+				SetClipboardData( CF_UNICODETEXT, hMem );
+			} else {
+				GlobalFree( hMem );
+			}
+		}
+	}
+
+	CloseClipboard();
+}
+
+
+/*
+================
 Sys_SetClipboardBitmap
 ================
 */

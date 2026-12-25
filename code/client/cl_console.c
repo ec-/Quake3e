@@ -185,6 +185,114 @@ static void Con_Clear_f( void ) {
 						
 /*
 ================
+Con_CopyLines
+
+Copy the last numLines non-empty console lines to the system clipboard
+================
+*/
+void Con_CopyLines( int numLines )
+{
+	int l, x, i, n, start, end;
+	short *line;
+	char *linebuf;
+	char *outbuf;
+	size_t outsize, outlen;
+
+	if ( numLines < 1 )
+		numLines = 1;
+
+	if ( con.current >= con.totallines ) {
+		n = con.totallines;
+		l = con.current + 1;
+	} else {
+		n = con.current + 1;
+		l = 0;
+	}
+
+	linebuf = Hunk_AllocateTempMemory( con.linewidth + 1 );
+
+	// Find last non-empty line index
+	end = -1;
+	for ( i = n - 1; i >= 0; i-- ) {
+		line = con.text + ( ( l + i ) % con.totallines ) * con.linewidth;
+		for ( x = con.linewidth - 1; x >= 0; x-- ) {
+			if ( ( line[x] & 0xff ) != ' ' ) {
+				end = i;
+				break;
+			}
+		}
+		if ( end >= 0 )
+			break;
+	}
+
+	if ( end < 0 ) {
+		Hunk_FreeTempMemory( linebuf );
+		return;
+	}
+
+	start = end - numLines + 1;
+	if ( start < 0 )
+		start = 0;
+
+	outsize = (size_t)( end - start + 1 ) * ( con.linewidth + 2 ) + 1;
+	outbuf = Hunk_AllocateTempMemory( outsize );
+	outbuf[0] = '\0';
+	outlen = 0;
+
+	for ( i = start; i <= end; i++ ) {
+		line = con.text + ( ( l + i ) % con.totallines ) * con.linewidth;
+		for ( x = 0; x < con.linewidth; x++ )
+			linebuf[x] = line[x] & 0xff;
+		linebuf[con.linewidth] = '\0';
+		for ( x = con.linewidth - 1; x >= 0; x-- ) {
+			if ( linebuf[x] == ' ' )
+				linebuf[x] = '\0';
+			else
+				break;
+		}
+		if ( outlen > 0 ) {
+			outlen += Com_sprintf( outbuf + outlen, outsize - outlen, "%s", Q_NEWLINE );
+		}
+		outlen += Com_sprintf( outbuf + outlen, outsize - outlen, "%s", linebuf );
+	}
+
+	Sys_SetClipboardData( outbuf );
+
+	Hunk_FreeTempMemory( outbuf );
+	Hunk_FreeTempMemory( linebuf );
+}
+
+
+/*
+================
+Con_Copy_f
+
+Copy recent console lines to the system clipboard
+================
+*/
+static void Con_Copy_f( void )
+{
+	int lines = 1;
+
+	if ( Cmd_Argc() > 2 ) {
+		Com_Printf( "usage: concopy [lines]\n" );
+		return;
+	}
+
+	if ( Cmd_Argc() == 2 ) {
+		lines = atoi( Cmd_Argv( 1 ) );
+		if ( lines < 1 ) {
+			lines = 1;
+		}
+	}
+
+	Con_CopyLines( lines );
+	Com_Printf( "Copied %d console line%s to clipboard.\n", lines, lines == 1 ? "" : "s" );
+}
+
+
+/*
+================
 Con_Dump_f
 
 Save the console contents out to a file
@@ -420,6 +528,7 @@ void Con_Init( void )
 	g_consoleField.widthInChars = g_console_field_width;
 
 	Cmd_AddCommand( "clear", Con_Clear_f );
+	Cmd_AddCommand( "concopy", Con_Copy_f );
 	Cmd_AddCommand( "condump", Con_Dump_f );
 	Cmd_SetCommandCompletionFunc( "condump", Cmd_CompleteTxtName );
 	Cmd_AddCommand( "toggleconsole", Con_ToggleConsole_f );
