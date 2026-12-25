@@ -54,7 +54,7 @@ extern	int		s_paintedtime;
 extern	int		s_rawend;
 
 
-static void RoQ_init( void );
+static qboolean RoQ_init( void );
 static void CIN_SetLooping (int handle, qboolean loop);
 
 /******************************************************************************
@@ -274,6 +274,7 @@ static long RllDecodeStereoToStereo(unsigned char *from,short *to,unsigned int s
 		prevR = (flag & 0x00ff) << 8;
 	}
 
+	size &= ~1u;
 	for (z=0;z<size;z+=2) {
                 prevL = (short)(prevL + cin.sqrTable[*zz++]); 
                 prevR = (short)(prevR + cin.sqrTable[*zz++]);
@@ -439,6 +440,10 @@ int		spl;
 	
         spl = cinTable[currentHandle].samplesPerLine;
         
+	if ( !status[0] ) {
+		return;
+	}
+
 	do {
 		if (!newd) { 
 			newd = 7;
@@ -981,13 +986,23 @@ static void setupQuad( long xOff, long yOff )
 *
 ******************************************************************************/
 
-static void readQuadInfo( byte *qData )
+static qboolean readQuadInfo( byte *qData )
 {
 	const glconfig_t *config;
-	if (currentHandle < 0) return;
+	int xsize, ysize;
+	if (currentHandle < 0) return qfalse;
 
-	cinTable[currentHandle].xsize    = qData[0]+qData[1]*256;
-	cinTable[currentHandle].ysize    = qData[2]+qData[3]*256;
+	xsize = qData[0] + qData[1]*256;
+	ysize = qData[2] + qData[3]*256;
+
+	if ( xsize <= 0 || xsize > DEFAULT_CIN_WIDTH || ysize <= 0 || ysize > DEFAULT_CIN_HEIGHT || ( xsize & 15 ) || ( ysize & 15 ) ) {
+		Com_DPrintf( "readQuadInfo: invalid cinematic dimensions %dx%d\n", xsize, ysize );
+		cinTable[currentHandle].status = FMV_EOF;
+		return qfalse;
+	}
+
+	cinTable[currentHandle].xsize    = xsize;
+	cinTable[currentHandle].ysize    = ysize;
 	cinTable[currentHandle].maxsize  = qData[4]+qData[5]*256;
 	cinTable[currentHandle].minsize  = qData[6]+qData[7]*256;
 	
@@ -1022,6 +1037,7 @@ static void readQuadInfo( byte *qData )
 			Com_Printf( "HACK: approxmimating cinematic for Rage Pro or Voodoo\n" );
 		}
 	}
+	return qtrue;
 }
 
 
@@ -1099,9 +1115,13 @@ static void RoQReset( void ) {
 	if (currentHandle < 0) return;
 
 	FS_FCloseFile( cinTable[currentHandle].iFile );
-	FS_FOpenFileRead( cinTable[currentHandle].fileName, &cinTable[currentHandle].iFile, qtrue );
-	FS_Read( cin.file, 16, cinTable[currentHandle].iFile );
-	RoQ_init();
+	cinTable[currentHandle].iFile = FS_INVALID_HANDLE;
+	if ( FS_FOpenFileRead( cinTable[currentHandle].fileName, &cinTable[currentHandle].iFile, qtrue ) <= 0 ||
+		FS_Read( cin.file, 16, cinTable[currentHandle].iFile ) != 16 ||
+		!RoQ_init() ) {
+		cinTable[currentHandle].status = FMV_EOF;
+		return;
+	}
 	cinTable[currentHandle].status = FMV_LOOPED;
 }
 
@@ -1116,13 +1136,18 @@ static void RoQReset( void ) {
 
 static void RoQInterrupt(void)
 {
-	byte				*framedata;
+	byte				*framedata, *framedataEnd;
         short		sbuf[32768];
-        int		ssize;
+        int		ssize, bytesRead;
         
 	if (currentHandle < 0) return;
 
-	FS_Read( cin.file, cinTable[currentHandle].RoQFrameSize + 8, cinTable[currentHandle].iFile );
+	if ( cinTable[currentHandle].RoQFrameSize > sizeof( cin.file ) - 8 ) {
+		cinTable[currentHandle].status = FMV_EOF;
+		return;
+	}
+
+	bytesRead = FS_Read( cin.file, cinTable[currentHandle].RoQFrameSize + 8, cinTable[currentHandle].iFile );
 	if ( cinTable[currentHandle].RoQPlayed >= cinTable[currentHandle].ROQSize ) { 
 		if (cinTable[currentHandle].holdAtEnd==qfalse) {
 			if (cinTable[currentHandle].looping) {
@@ -1135,8 +1160,13 @@ static void RoQInterrupt(void)
 		}
 		return; 
 	}
+	if ( bytesRead < (int)cinTable[currentHandle].RoQFrameSize ) {
+		cinTable[currentHandle].status = FMV_EOF;
+		return;
+	}
 
 	framedata = cin.file;
+	framedataEnd = cin.file + bytesRead;
 //
 // new frame is ready
 //
@@ -1166,12 +1196,20 @@ redump:
 			break;
 		case	ZA_SOUND_MONO:
 			if (!cinTable[currentHandle].silent) {
+				if ( cinTable[currentHandle].RoQFrameSize > ARRAY_LEN( sbuf ) / 2 ) {
+					cinTable[currentHandle].status = FMV_EOF;
+					break;
+				}
 				ssize = RllDecodeMonoToStereo( framedata, sbuf, cinTable[currentHandle].RoQFrameSize, 0, (unsigned short)cinTable[currentHandle].roq_flags);
-					S_RawSamples( ssize, 22050, 2, 1, (byte *)sbuf, s_volume->value );
+					S_RawSamples( ssize, 22050, 2, 2, (byte *)sbuf, s_volume->value );
 			}
 			break;
 		case	ZA_SOUND_STEREO:
 			if (!cinTable[currentHandle].silent) {
+				if ( cinTable[currentHandle].RoQFrameSize > ARRAY_LEN( sbuf ) ) {
+					cinTable[currentHandle].status = FMV_EOF;
+					break;
+				}
 				if (cinTable[currentHandle].numQuads == -1) {
 					S_Update( 333 );
 					s_rawend = s_soundtime;
@@ -1181,8 +1219,14 @@ redump:
 			}
 			break;
 		case	ROQ_QUAD_INFO:
+			if ( cinTable[currentHandle].RoQFrameSize < 8 ) {
+				cinTable[currentHandle].status = FMV_EOF;
+				break;
+			}
 			if (cinTable[currentHandle].numQuads == -1) {
-				readQuadInfo( framedata );
+				if ( !readQuadInfo( framedata ) ) {
+					break;
+				}
 				setupQuad( 0, 0 );
 				cinTable[currentHandle].startTime = cinTable[currentHandle].lastTime = CL_ScaledMilliseconds();
 			}
@@ -1217,6 +1261,11 @@ redump:
 		return; 
 	}
 	
+	if ( cinTable[currentHandle].RoQFrameSize > (size_t)( framedataEnd - framedata ) ||
+		(size_t)( framedataEnd - ( framedata + cinTable[currentHandle].RoQFrameSize ) ) < 8 ) {
+		cinTable[currentHandle].status = FMV_EOF;
+		return;
+	}
 	framedata		 += cinTable[currentHandle].RoQFrameSize;
 	cinTable[currentHandle].roq_id		 = framedata[0] + framedata[1]*256;
 	cinTable[currentHandle].RoQFrameSize = framedata[2] + framedata[3]*256 + framedata[4]*65536;
@@ -1224,15 +1273,23 @@ redump:
 	cinTable[currentHandle].roqF0		 = (signed char)framedata[7];
 	cinTable[currentHandle].roqF1		 = (signed char)framedata[6];
 
-	if (cinTable[currentHandle].RoQFrameSize>65536||cinTable[currentHandle].roq_id==0x1084) {
-		Com_DPrintf("roq_size>65536||roq_id==0x1084\n");
+	if (cinTable[currentHandle].RoQFrameSize > sizeof( cin.file ) - 8 || cinTable[currentHandle].roq_id==0x1084) {
+		Com_DPrintf("roq_size>65528||roq_id==0x1084\n");
 		cinTable[currentHandle].status = FMV_EOF;
 		if (cinTable[currentHandle].looping) {
 			RoQReset();
 		}
 		return;
 	}
-	if (cinTable[currentHandle].inMemory && (cinTable[currentHandle].status != FMV_EOF)) { cinTable[currentHandle].inMemory--; framedata += 8; goto redump; }
+	if (cinTable[currentHandle].inMemory && (cinTable[currentHandle].status != FMV_EOF)) {
+		cinTable[currentHandle].inMemory--;
+		framedata += 8;
+		if ( cinTable[currentHandle].RoQFrameSize > (size_t)( framedataEnd - framedata ) ) {
+			cinTable[currentHandle].status = FMV_EOF;
+			return;
+		}
+		goto redump;
+	}
 //
 // one more frame hits the dust
 //
@@ -1250,7 +1307,7 @@ redump:
 *
 ******************************************************************************/
 
-static void RoQ_init( void )
+static qboolean RoQ_init( void )
 {
 	cinTable[currentHandle].startTime = cinTable[currentHandle].lastTime = CL_ScaledMilliseconds();
 
@@ -1267,10 +1324,12 @@ static void RoQ_init( void )
 	cinTable[currentHandle].RoQFrameSize	= cin.file[10] + cin.file[11]*256 + cin.file[12]*65536;
 	cinTable[currentHandle].roq_flags	= cin.file[14] + cin.file[15]*256;
 
-	if (cinTable[currentHandle].RoQFrameSize > 65536 || !cinTable[currentHandle].RoQFrameSize) { 
-		return;
+	if ( cinTable[currentHandle].RoQFrameSize > sizeof( cin.file ) - 8 || !cinTable[currentHandle].RoQFrameSize ) {
+		cinTable[currentHandle].RoQFrameSize = 0;
+		return qfalse;
 	}
 
+	return qtrue;
 }
 
 
@@ -1285,15 +1344,16 @@ static void RoQ_init( void )
 static void RoQShutdown( void ) {
 	const char *s;
 
-	if (!cinTable[currentHandle].buf) {
+	if ( currentHandle < 0 ) {
 		return;
 	}
 
-	if ( cinTable[currentHandle].status == FMV_IDLE ) {
+	if ( cinTable[currentHandle].status == FMV_IDLE && cinTable[currentHandle].iFile == FS_INVALID_HANDLE && !cinTable[currentHandle].fileName[0] ) {
 		return;
 	}
 	Com_DPrintf("finished cinematic\n");
 	cinTable[currentHandle].status = FMV_IDLE;
+	cinTable[currentHandle].buf = NULL;
 
 	if ( cinTable[currentHandle].iFile != FS_INVALID_HANDLE ) {
 		FS_FCloseFile( cinTable[currentHandle].iFile );
@@ -1328,10 +1388,6 @@ e_status CIN_StopCinematic( int handle ) {
 	currentHandle = handle;
 
 	Com_DPrintf("trFMV::stop(), closing %s\n", cinTable[currentHandle].fileName);
-
-	if (!cinTable[currentHandle].buf) {
-		return FMV_EOF;
-	}
 
 	if (cinTable[currentHandle].alterGameState) {
 		if ( cls.state != CA_CINEMATIC ) {
@@ -1447,6 +1503,8 @@ int CIN_PlayCinematic( const char *arg, int x, int y, int w, int h, int systemBi
 
 	Com_Memset(&cin, 0, sizeof(cinematics_t) );
 	currentHandle = CIN_HandleForVideo();
+	Com_Memset( &cinTable[currentHandle], 0, sizeof( cinTable[currentHandle] ) );
+	cinTable[currentHandle].iFile = FS_INVALID_HANDLE;
 
 	cin.currentHandle = currentHandle;
 
@@ -1486,12 +1544,13 @@ int CIN_PlayCinematic( const char *arg, int x, int y, int w, int h, int systemBi
 
 	initRoQ();
 					
-	FS_Read (cin.file, 16, cinTable[currentHandle].iFile);
-
-	RoQID = (unsigned short)(cin.file[0]) + (unsigned short)(cin.file[1])*256;
-	if (RoQID == 0x1084)
+	if ( FS_Read( cin.file, 16, cinTable[currentHandle].iFile ) == 16 ) {
+		RoQID = (unsigned short)(cin.file[0]) + (unsigned short)(cin.file[1])*256;
+	} else {
+		RoQID = 0;
+	}
+	if ( RoQID == 0x1084 && RoQ_init() )
 	{
-		RoQ_init();
 //		FS_Read (cin.file, cinTable[currentHandle].RoQFrameSize+8, cinTable[currentHandle].iFile);
 
 		cinTable[currentHandle].status = FMV_PLAY;
@@ -1509,8 +1568,9 @@ int CIN_PlayCinematic( const char *arg, int x, int y, int w, int h, int systemBi
 
 		return currentHandle;
 	}
-	Com_DPrintf("trFMV::play(), invalid RoQ ID\n");
+	Com_DPrintf("trFMV::play(), invalid RoQ ID or header\n");
 
+	cinTable[currentHandle].alterGameState = qfalse;
 	RoQShutdown();
 	return -1;
 }

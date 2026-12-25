@@ -64,14 +64,15 @@ static void LAN_LoadCachedServers( void ) {
 	}
 
 	size = 0;
-	FS_Read( &cls.numglobalservers, sizeof(int), fileIn );
-	FS_Read( &cls.numfavoriteservers, sizeof(int), fileIn );
-	FS_Read( &size, sizeof(int), fileIn );
-
-	if ( size == sizeof(cls.globalServers) + sizeof(cls.favoriteServers) ) {
-		FS_Read( &cls.globalServers, sizeof(cls.globalServers), fileIn );
-		FS_Read( &cls.favoriteServers, sizeof(cls.favoriteServers), fileIn );
-	} else {
+	if ( FS_Read( &cls.numglobalservers, sizeof(int), fileIn ) != sizeof(int) ||
+		FS_Read( &cls.numfavoriteservers, sizeof(int), fileIn ) != sizeof(int) ||
+		FS_Read( &size, sizeof(int), fileIn ) != sizeof(int) ||
+		size != (int)( sizeof(cls.globalServers) + sizeof(cls.favoriteServers) ) ||
+		file_size < (int)( 3 * sizeof(int) ) + size ||
+		cls.numglobalservers < 0 || cls.numglobalservers > MAX_GLOBAL_SERVERS ||
+		cls.numfavoriteservers < 0 || cls.numfavoriteservers > MAX_OTHER_SERVERS ||
+		FS_Read( &cls.globalServers, sizeof(cls.globalServers), fileIn ) != sizeof(cls.globalServers) ||
+		FS_Read( &cls.favoriteServers, sizeof(cls.favoriteServers), fileIn ) != sizeof(cls.favoriteServers) ) {
 		cls.numglobalservers = cls.numfavoriteservers = 0;
 		cls.numGlobalServerAddresses = 0;
 	}
@@ -665,15 +666,19 @@ CLUI_GetCDKey
 ====================
 */
 static void CLUI_GetCDKey( char *buf, int buflen ) {
+	if ( !buf || buflen < 1 ) {
+		return;
+	}
 #ifndef STANDALONE
-	const char *gamedir;
-	gamedir = Cvar_VariableString( "fs_game" );
-	if ( UI_usesUniqueCDKey() && gamedir[0] != '\0' ) {
-		Com_Memcpy( buf, &cl_cdkey[16], 16 );
-		buf[16] = '\0';
-	} else {
-		Com_Memcpy( buf, cl_cdkey, 16 );
-		buf[16] = '\0';
+	{
+		const char *gamedir;
+		int copyLen = ( buflen < 17 ) ? buflen : 17;
+		gamedir = Cvar_VariableString( "fs_game" );
+		if ( UI_usesUniqueCDKey() && gamedir[0] != '\0' ) {
+			Q_strncpyz( buf, &cl_cdkey[16], copyLen );
+		} else {
+			Q_strncpyz( buf, cl_cdkey, copyLen );
+		}
 	}
 #else
 	*buf = '\0';
@@ -689,6 +694,9 @@ CLUI_SetCDKey
 #ifndef STANDALONE
 static void CLUI_SetCDKey( char *buf ) {
 	const char *gamedir;
+	if ( !buf ) {
+		return;
+	}
 	gamedir = Cvar_VariableString( "fs_game" );
 	if ( UI_usesUniqueCDKey() && gamedir[0] != '\0' ) {
 		Com_Memcpy( &cl_cdkey[16], buf, 16 );
@@ -1073,6 +1081,7 @@ static intptr_t CL_UISystemCalls( intptr_t *args ) {
 
 	case UI_SET_CDKEY:
 #ifndef STANDALONE
+		VM_CHECKBOUNDS( uivm, args[1], 16 );
 		CLUI_SetCDKey( VMA(1) );
 #endif
 		return 0;

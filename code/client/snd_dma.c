@@ -980,8 +980,8 @@ static void S_Base_RawSamples( int samples, int rate, int width, int n_channels,
 				break;
 			dst = s_rawend&(MAX_RAW_SAMPLES-1);
 			s_rawend++;
-			s_rawsamples[dst].left = ((char *)data)[src*2] * intVolume;
-			s_rawsamples[dst].right = ((char *)data)[src*2+1] * intVolume;
+			s_rawsamples[dst].left = (((byte *)data)[src*2] - 128) * intVolume;
+			s_rawsamples[dst].right = (((byte *)data)[src*2+1] - 128) * intVolume;
 		}
 	}
 	else if (n_channels == 1 && width == 1)
@@ -1305,6 +1305,15 @@ static void S_OpenBackgroundStream( const char *filename ) {
 		return;
 	}
 
+	if ( ( s_backgroundStream->info.channels != 1 && s_backgroundStream->info.channels != 2 ) ||
+		( s_backgroundStream->info.width != 1 && s_backgroundStream->info.width != 2 ) ||
+		s_backgroundStream->info.rate <= 0 ) {
+		Com_Printf( S_COLOR_YELLOW "WARNING: unsupported format in music file %s\n", filename );
+		S_CodecCloseStream( s_backgroundStream );
+		s_backgroundStream = NULL;
+		return;
+	}
+
 	if( s_backgroundStream->info.channels != 2 || s_backgroundStream->info.rate != 22050 ) {
 		Com_Printf(S_COLOR_YELLOW "WARNING: music file %s is not 22k stereo\n", filename );
 	}
@@ -1363,52 +1372,61 @@ static void S_UpdateBackgroundTrack( void ) {
 		s_rawend = s_soundtime;
 	}
 
-	while ( s_rawend - s_soundtime < MAX_RAW_SAMPLES ) {
-		bufferSamples = MAX_RAW_SAMPLES - (s_rawend - s_soundtime);
+	{
+		qboolean looped = qfalse;
+		while ( s_rawend - s_soundtime < MAX_RAW_SAMPLES ) {
+			int prevRawEnd = s_rawend;
+			bufferSamples = MAX_RAW_SAMPLES - (s_rawend - s_soundtime);
 
-		// decide how much data needs to be read from the file
-		fileSamples = bufferSamples * s_backgroundStream->info.rate / dma.speed;
+			// decide how much data needs to be read from the file
+			fileSamples = bufferSamples * s_backgroundStream->info.rate / dma.speed;
 
-		if ( fileSamples == 0 ) {
-			return;
-		}
+			if ( fileSamples == 0 ) {
+				return;
+			}
 
-		// our max buffer size
-		fileBytes = fileSamples * (s_backgroundStream->info.width * s_backgroundStream->info.channels);
-		if ( fileBytes > sizeof(raw) ) {
-			fileBytes = sizeof(raw);
-			fileSamples = fileBytes / (s_backgroundStream->info.width * s_backgroundStream->info.channels);
-		}
+			// our max buffer size
+			fileBytes = fileSamples * (s_backgroundStream->info.width * s_backgroundStream->info.channels);
+			if ( fileBytes > sizeof(raw) ) {
+				fileBytes = sizeof(raw);
+				fileSamples = fileBytes / (s_backgroundStream->info.width * s_backgroundStream->info.channels);
+			}
 
-		// Read
-		r = S_CodecReadStream( s_backgroundStream, fileBytes, raw );
-		if( r < fileBytes )
-		{
-			fileSamples = r / (s_backgroundStream->info.width * s_backgroundStream->info.channels);
-		}
-
-		if ( r > 0 )
-		{
-			// add to raw buffer
-			S_Base_RawSamples( fileSamples, s_backgroundStream->info.rate,
-				s_backgroundStream->info.width, s_backgroundStream->info.channels, raw, s_musicVolume->value );
-		}
-		else
-		{
-			// loop
-			if ( s_backgroundLoop[0] != '\0' )
+			// Read
+			r = S_CodecReadStream( s_backgroundStream, fileBytes, raw );
+			if( r < fileBytes )
 			{
-				S_OpenBackgroundStream( s_backgroundLoop );
-				if ( !s_backgroundStream )
+				fileSamples = r / (s_backgroundStream->info.width * s_backgroundStream->info.channels);
+			}
+
+			if ( r > 0 )
+			{
+				looped = qfalse;
+				// add to raw buffer
+				S_Base_RawSamples( fileSamples, s_backgroundStream->info.rate,
+					s_backgroundStream->info.width, s_backgroundStream->info.channels, raw, s_musicVolume->value );
+				if ( s_rawend == prevRawEnd ) {
+					S_Base_StopBackgroundTrack();
 					return;
+				}
 			}
 			else
 			{
-				S_Base_StopBackgroundTrack();
-				return;
+				// loop
+				if ( !looped && s_backgroundLoop[0] != '\0' )
+				{
+					looped = qtrue;
+					S_OpenBackgroundStream( s_backgroundLoop );
+					if ( !s_backgroundStream )
+						return;
+				}
+				else
+				{
+					S_Base_StopBackgroundTrack();
+					return;
+				}
 			}
 		}
-
 	}
 }
 

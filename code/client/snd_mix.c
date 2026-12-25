@@ -485,18 +485,25 @@ static void S_PaintChannelFrom16_scalar( channel_t *ch, const sfx_t *sc, int cou
 		samples = chunk->sndChunk;
 
 		for ( i=0 ; i<count ; i++ ) {
+			int numFrames;
 
-			aoff = ooff;
+			aoff = ( (int)ooff / sc->soundChannels ) * sc->soundChannels;
 			ooff = ooff + ch->dopplerScale * sc->soundChannels;
-			boff = ooff;
+			boff = ( (int)ooff / sc->soundChannels ) * sc->soundChannels;
+			if ( boff <= aoff ) {
+				boff = aoff + sc->soundChannels;
+			}
+			numFrames = ( boff - aoff ) / sc->soundChannels;
 			fdata[0] = fdata[1] = 0;
 			for (j=aoff; j<boff; j += sc->soundChannels) {
-				if (j == SND_CHUNK_SIZE) {
+				if (j >= SND_CHUNK_SIZE) {
 					chunk = chunk->next;
 					if (!chunk) {
 						chunk = sc->soundData;
 					}
 					samples = chunk->sndChunk;
+					j -= SND_CHUNK_SIZE;
+					boff -= SND_CHUNK_SIZE;
 					ooff -= SND_CHUNK_SIZE;
 				}
 				if ( sc->soundChannels == 2 ) {
@@ -507,7 +514,7 @@ static void S_PaintChannelFrom16_scalar( channel_t *ch, const sfx_t *sc, int cou
 					fdata[1] += samples[j&(SND_CHUNK_SIZE-1)];
 				}
 			}
-			fdiv = 256 * (boff-aoff) / sc->soundChannels;
+			fdiv = 256 * numFrames;
 			samp[i].left += (fdata[0] * fleftvol)/fdiv;
 			samp[i].right += (fdata[1] * frightvol)/fdiv;
 		}
@@ -738,6 +745,11 @@ void S_PaintChannels( int endtime ) {
 
 			sampleOffset = ltime - ch->startSample;
 			count = end - ltime;
+			if ( sampleOffset < 0 ) {
+				ltime -= sampleOffset;
+				count += sampleOffset;
+				sampleOffset = 0;
+			}
 			if ( sampleOffset + count > sc->soundLength ) {
 				count = sc->soundLength - sampleOffset;
 			}

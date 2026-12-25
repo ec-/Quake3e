@@ -469,6 +469,10 @@ static void SCR_DrawDebugGraph( void )
 		w, cl_graphheight->integer, 0, 0, 0, 0, cls.whiteShader );
 	re.SetColor( NULL );
 
+	if ( cl_graphheight->integer <= 0 ) {
+		return;
+	}
+
 	for (a=0 ; a<w ; a++)
 	{
 		i = (ARRAY_LEN(values)+current-1-(a % ARRAY_LEN(values))) % ARRAY_LEN(values);
@@ -493,6 +497,7 @@ void SCR_Init( void ) {
 	cl_timegraph = Cvar_Get ("timegraph", "0", CVAR_CHEAT);
 	cl_debuggraph = Cvar_Get ("debuggraph", "0", CVAR_CHEAT);
 	cl_graphheight = Cvar_Get ("graphheight", "32", CVAR_CHEAT);
+	Cvar_CheckRange( cl_graphheight, "1", NULL, CV_INTEGER );
 	cl_graphscale = Cvar_Get ("graphscale", "1", CVAR_CHEAT);
 	cl_graphshift = Cvar_Get ("graphshift", "0", CVAR_CHEAT);
 

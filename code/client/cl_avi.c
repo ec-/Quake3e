@@ -566,12 +566,22 @@ qboolean CL_OpenAVIForWriting( const char *fileName, const char *pipeFormat, qbo
 	}
 	else // direct uncompressed/mjpeg AVI write
 	{
-		if ( (afd.f = FS_FOpenFileWrite( fileName )) == FS_INVALID_HANDLE )
+		if ( (afd.f = FS_FOpenFileWrite( fileName )) == FS_INVALID_HANDLE ) {
+			if ( reopen ) {
+				if ( afd.cBuffer ) { Z_Free( afd.cBuffer ); afd.cBuffer = NULL; }
+				if ( afd.eBuffer ) { Z_Free( afd.eBuffer ); afd.eBuffer = NULL; }
+			}
 			return qfalse;
+		}
 
 		if ( (afd.idxF = FS_FOpenFileWrite( va( "%s" INDEX_FILE_EXTENSION, fileName ) )) == FS_INVALID_HANDLE )
 		{
 			FS_FCloseFile( afd.f );
+			afd.f = FS_INVALID_HANDLE;
+			if ( reopen ) {
+				if ( afd.cBuffer ) { Z_Free( afd.cBuffer ); afd.cBuffer = NULL; }
+				if ( afd.eBuffer ) { Z_Free( afd.eBuffer ); afd.eBuffer = NULL; }
+			}
 			return qfalse;
 		}
 	}
@@ -618,13 +628,14 @@ qboolean CL_OpenAVIForWriting( const char *fileName, const char *pipeFormat, qbo
 		afd.audio = qtrue;
 	}
 
+	afd.pipe = ( pipeFormat != NULL ) ? qtrue : qfalse;
+
 	// This doesn't write a real header, but allocates the
 	// correct amount of space at the beginning of the file
 	CL_WriteAVIHeader();
 
 	if ( pipeFormat != NULL )
 	{
-		afd.pipe = qtrue;
 		SafeFS_Write( buffer, bufIndex, afd.f );
 		bufIndex = 0;
 	}
@@ -677,7 +688,9 @@ static qboolean CL_CheckFileSize( int bytesToAdd )
 		CL_CloseAVI( qtrue );
 
 		// ...And open a new one
-		CL_OpenAVIForWriting( va( "%s-%02d.avi", clc.videoName, ++clc.videoIndex ), NULL, qtrue );
+		if ( !CL_OpenAVIForWriting( va( "%s-%02d.avi", clc.videoName, ++clc.videoIndex ), NULL, qtrue ) ) {
+			Com_Printf( S_COLOR_YELLOW "WARNING: failed to open next AVI segment\n" );
+		}
 
 		return qtrue;
 	}
@@ -703,6 +716,8 @@ void CL_WriteAVIVideoFrame( const byte *imageBuffer, int size )
 
 	// Chunk header + contents + padding
 	CL_CheckFileSize( chunkSize + paddingSize );
+	if ( !afd.fileOpen )
+		return;
 
 	chunkOffset = afd.fileSize - afd.moviOffset - 8;
 
@@ -801,6 +816,8 @@ void CL_WriteAVIAudioFrame( const byte *pcmBuffer, int size )
 
 	// Chunk header + contents + padding
 	CL_CheckFileSize( 8 + bytesInBuffer + size + 2 );
+	if ( !afd.fileOpen )
+		return;
 
 	if ( bytesInBuffer + size > PCM_BUFFER_SIZE )
 	{

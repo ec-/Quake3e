@@ -633,9 +633,16 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		re.AddRefEntityToScene( VMA(1), qfalse );
 		return 0;
 	case CG_R_ADDPOLYTOSCENE:
+		VM_CHECKBOUNDS3( cgvm, args[3], args[2], sizeof( polyVert_t ) );
 		re.AddPolyToScene( args[1], args[2], VMA(3), 1 );
 		return 0;
 	case CG_R_ADDPOLYSTOSCENE:
+		if ( args[2] > 0 && args[4] > 0 ) {
+			if ( (uint64_t)(unsigned)args[2] * (uint64_t)(unsigned)args[4] > (uint64_t)INT_MAX / sizeof( polyVert_t ) ) {
+				Com_Error( ERR_DROP, "CG_R_ADDPOLYSTOSCENE: poly vertex count overflow" );
+			}
+			VM_CHECKBOUNDS3( cgvm, args[3], args[2] * args[4], sizeof( polyVert_t ) );
+		}
 		re.AddPolyToScene( args[1], args[2], VMA(3), args[4] );
 		return 0;
 	case CG_R_LIGHTFORPOINT:
@@ -723,8 +730,10 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 	case CG_CEIL:
 		return FloatAsInt( ceil( VMF(1) ) );
 	case CG_TESTPRINTINT:
+		if ( !VMA(1) ) return 0;
 		return sprintf( VMA(1), "%i", (int)args[2] );
 	case CG_TESTPRINTFLOAT:
+		if ( !VMA(1) ) return 0;
 		return sprintf( VMA(1), "%f", VMF(2) );
 	case CG_ACOS:
 		return FloatAsInt( Q_acos( VMF(1) ) );
