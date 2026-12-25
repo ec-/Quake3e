@@ -1725,11 +1725,15 @@ int QDECL Com_sprintf( char *dest, int size, const char *fmt, ...)
 		return 0;
 	}
 
+	if ( size <= 0 ) {
+		return 0;
+	}
+
 	va_start( argptr, fmt );
-	len = vsprintf( bigbuffer, fmt, argptr );
+	len = vsnprintf( bigbuffer, sizeof( bigbuffer ), fmt, argptr );
 	va_end( argptr );
 
-	if ( len >= sizeof( bigbuffer ) || len < 0 ) 
+	if ( len >= (int)sizeof( bigbuffer ) || len < 0 ) 
 	{
 		Com_Error( ERR_FATAL, "Com_sprintf: overflowed bigbuffer" );
 #if	defined(_DEBUG) && defined(_WIN32)
@@ -1776,8 +1780,9 @@ const char *QDECL va( const char *format, ... )
 	index ^= 1;
 
 	va_start( argptr, format );
-	vsprintf( buf, format, argptr );
+	vsnprintf( buf, sizeof( string[0] ), format, argptr );
 	va_end( argptr );
+	buf[ sizeof( string[0] ) - 1 ] = '\0';
 
 	return buf;
 }
@@ -2213,16 +2218,16 @@ const char *Com_SkipTokens( const char *s, int numTokens, const char *sep )
 	int		sepCount = 0;
 	const char	*p = s;
 
-	while( sepCount < numTokens )
+	while( sepCount < numTokens && *p != '\0' )
 	{
-		if( Com_CharIsOneOfCharset( *p++, sep ) )
+		if( Com_CharIsOneOfCharset( *p, sep ) )
 		{
 			sepCount++;
-			while( Com_CharIsOneOfCharset( *p, sep ) )
+			while( *p != '\0' && Com_CharIsOneOfCharset( *p, sep ) )
 				p++;
 		}
-		else if( *p == '\0' )
-			break;
+		else
+			p++;
 	}
 
 	if( sepCount == numTokens )

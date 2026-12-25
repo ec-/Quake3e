@@ -1202,15 +1202,21 @@ static void Cvar_Op( funcType_t ftype, int *ival, float *fval )
 			*fval *= fmod;
 			break;
 		case FT_DIV:
-			if ( imod )
+			if ( imod && !( *ival == INT_MIN && imod == -1 ) )
 				*ival /= imod;
 			if ( fmod )
 				*fval /= fmod;
 			break;
 		case FT_MOD:
 			if ( imod ) {
-				*ival %= imod;
-				*fval = (float)( (int)*fval % imod ); // FIXME: use float
+				if ( *ival == INT_MIN && imod == -1 ) {
+					*ival = 0;
+				} else {
+					*ival %= imod;
+				}
+				if ( fmod ) {
+					*fval = fmodf( *fval, fmod );
+				}
 			}
 			break;
 
@@ -1259,7 +1265,11 @@ static void Cvar_Rand( int *ival, float *fval )
 	if ( Cmd_Argc() > 4 ) { // modulus
 		if ( GetValue( 4, &icap, &fcap ) ) {
 			if ( icap ) {
-				*ival %= icap;
+				if ( *ival == INT_MIN && icap == -1 ) {
+					*ival = 0;
+				} else {
+					*ival %= icap;
+				}
 				*fval = *ival;
 			}
 		}
@@ -1360,7 +1370,7 @@ void Cvar_WriteVariables( fileHandle_t f )
 			int len;
 			// write the latched value, even if it hasn't taken effect yet
 			value = var->latchedString ? var->latchedString : var->string;
-			if ( strlen( var->name ) + strlen( value ) + 10 > sizeof( buffer ) ) {
+			if ( strlen( var->name ) + strlen( value ) + 8 + sizeof( Q_NEWLINE ) > sizeof( buffer ) ) {
 				Com_Printf( S_COLOR_YELLOW "WARNING: %svalue of variable \"%s\" too long to write to file\n", 
 					value == var->latchedString ? "latched " : "", var->name );
 				continue;

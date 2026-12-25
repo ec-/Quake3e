@@ -308,7 +308,7 @@ int Key_StringToKeynum( const char *str ) {
 		return -1;
 	}
 	if ( str[1] == '\0' ) {
-		return str[0];
+		return (unsigned char)str[0];
 	}
 
 	// check for hex code
@@ -452,7 +452,7 @@ static void Key_Unbind_f( void )
 	}
 
 	b = Key_StringToKeynum( Cmd_Argv( 1 ) );
-	if ( b == -1 )
+	if ( b < 0 || b >= MAX_KEYS )
 	{
 		Com_Printf( "\"%s\" isn't a valid key\n", Cmd_Argv( 1 ) );
 		return;
@@ -499,7 +499,7 @@ static void Key_Bind_f( void )
 	}
 
 	b = Key_StringToKeynum( Cmd_Argv( 1 ) );
-	if ( b == -1 )
+	if ( b < 0 || b >= MAX_KEYS )
 	{
 		Com_Printf( "\"%s\" isn't a valid key\n", Cmd_Argv( 1 ) );
 		return;

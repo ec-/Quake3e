@@ -231,7 +231,7 @@ void Cbuf_ExecuteText( cbufExec_t exec_when, const char *text )
 			Cmd_ExecuteString( text );
 		} else {
 			Cbuf_Execute();
-			Com_DPrintf( S_COLOR_YELLOW "EXEC_NOW %s\n", cmd_text.data );
+			Com_DPrintf( S_COLOR_YELLOW "EXEC_NOW %.*s\n", cmd_text.cursize, (const char *)cmd_text.data );
 		}
 		break;
 	case EXEC_INSERT:
