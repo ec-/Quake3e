@@ -891,12 +891,16 @@ static void BotReplaceReplySynonyms( char *string, int size, unsigned long int c
 				str2 = StringContainsWord( str1, replacement );
 				if ( str2 && str2 == str1 )
 					continue;
-				if ( str1 + replen >= endp )
-					continue;
+				{
+					size_t synlen = strlen( synonym->string );
+					size_t taillen = strlen( str1 + synlen ) + 1;
+					if ( str1 + replen + taillen > endp )
+						continue;
 
-				memmove( str1 + replen, str1 + strlen( synonym->string ), strlen( str1 + strlen( synonym->string ) ) + 1 );
-				//append the synonym replacement
-				Com_Memcpy( str1, replacement, replen );
+					memmove( str1 + replen, str1 + synlen, taillen );
+					//append the synonym replacement
+					Com_Memcpy( str1, replacement, replen );
+				}
 				break;
 			}
 
@@ -1986,8 +1990,8 @@ static bot_replychat_t *BotLoadReplyChat( const char *filename )
 						return NULL;
 					} //end if
 					StripDoubleQuotes(token.string);
-					if (strlen(namebuffer)) strcat(namebuffer, "\\");
-					strcat(namebuffer, token.string);
+					if (namebuffer[0]) Q_strcat(namebuffer, sizeof(namebuffer), "\\");
+					Q_strcat(namebuffer, sizeof(namebuffer), token.string);
 				} while(PC_CheckTokenString(source, ","));
 				if (!PC_ExpectTokenString(source, ">"))
 				{
@@ -2296,7 +2300,10 @@ int BotLoadChatFile(int chatstate, const char *chatfile, const char *chatname)
 
 	cs = BotChatStateFromHandle(chatstate);
 	if (!cs) return BLERR_CANNOTLOADICHAT;
-	BotFreeChatFile(chatstate);
+	if (LibVarGetValue("bot_reloadcharacters"))
+		BotFreeChatFile(chatstate);
+	else
+		cs->chat = NULL;
 
 	if (!LibVarGetValue("bot_reloadcharacters"))
 	{
@@ -2455,7 +2462,7 @@ static int BotExpandChatMessage(char *outmessage, int size, const char *message,
 		} //end if
 		else
 		{
-			if ( len >= size )
+			if ( len >= size - 1 )
 			{
 				botimport.Print( PRT_ERROR, "%s(): message \"%s\" too long\n", __func__, message );
 				break;
@@ -2463,7 +2470,9 @@ static int BotExpandChatMessage(char *outmessage, int size, const char *message,
 			outputbuf[ len++ ] = *msgptr++;
 		}
 	}
-	outputbuf[ len ] = '\0';
+	if ( size > 0 ) {
+		outputbuf[ len ] = '\0';
+	}
 
 	//replace synonyms weighted in the message context
 	BotReplaceWeightedSynonyms( outputbuf, size, mcontext );
@@ -2571,7 +2580,7 @@ int BotNumInitialChats(int chatstate, const char *type)
 	bot_chattype_t *t;
 
 	cs = BotChatStateFromHandle(chatstate);
-	if (!cs) return 0;
+	if (!cs || !cs->chat) return 0;
 
 	for (t = cs->chat->types; t; t = t->next)
 	{
@@ -3135,7 +3144,7 @@ void BotShutdownChatAI(void)
 	int i;
 
 	//free all remaining chat states
-	for(i = 0; i < MAX_CLIENTS; i++)
+	for(i = 1; i <= MAX_CLIENTS; i++)
 	{
 		if (botchatstates[i])
 		{

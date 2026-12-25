@@ -299,7 +299,7 @@ int ReadStructure(source_t *source, const structdef_t *def, char *structure)
 						SourceError(source, "BUG: no sub structure defined");
 						return qfalse;
 					} //end if
-					ReadStructure(source, fd->substruct, (char *) p);
+					if (!ReadStructure(source, fd->substruct, (char *) p)) return qfalse;
 					p = (char *) p + fd->substruct->size;
 					break;
 				} //end case
@@ -421,7 +421,8 @@ static int WriteStructWithIndent(FILE *fp, const structdef_t *def, const char *s
 				} //end case
 				case FT_STRUCT:
 				{
-					if (!WriteStructWithIndent(fp, fd->substruct, structure, indent)) return qfalse;
+					if (!fd->substruct) return qfalse;
+					if (!WriteStructWithIndent(fp, fd->substruct, (const char *) p, indent)) return qfalse;
 					p = (char *) p + fd->substruct->size;
 					break;
 				} //end case

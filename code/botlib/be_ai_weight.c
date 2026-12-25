@@ -45,6 +45,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "be_ai_weight.h"
 
 #define MAX_INVENTORYVALUE			999999
+#define MAX_INVENTORY_ITEMS			256
 #define EVALUATERECURSIVELY
 
 #define MAX_WEIGHT_FILES			128
@@ -169,6 +170,11 @@ static fuzzyseperator_t *ReadFuzzySeperators_r(source_t *source)
 	if (!PC_ExpectTokenString(source, "(")) return NULL;
 	if (!PC_ExpectTokenType(source, TT_NUMBER, TT_INTEGER, &token)) return NULL;
 	index = token.intvalue;
+	if (index < 0 || index >= MAX_INVENTORY_ITEMS)
+	{
+		SourceError(source, "invalid inventory index %d", index);
+		return NULL;
+	}
 	if (!PC_ExpectTokenString(source, ")")) return NULL;
 	if (!PC_ExpectTokenString(source, "{")) return NULL;
 	if (!PC_ExpectAnyToken(source, &token)) return NULL;
@@ -237,6 +243,7 @@ static fuzzyseperator_t *ReadFuzzySeperators_r(source_t *source)
 			else
 			{
 				SourceError(source, "invalid name %s", token.string);
+				FreeFuzzySeperators_r(firstfs);
 				return NULL;
 			} //end else
 			if (newindent)
@@ -346,79 +353,81 @@ weightconfig_t *ReadWeightConfig(const char *filename)
 			} //end if
 			if (!PC_ExpectTokenType(source, TT_STRING, 0, &token))
 			{
-				FreeWeightConfig(config);
+				FreeWeightConfig2(config);
 				FreeSource(source);
 				return NULL;
 			} //end if
 			StripDoubleQuotes(token.string);
-			config->weights[config->numweights].name = (char *) GetClearedMemory(strlen(token.string) + 1);
-			strcpy(config->weights[config->numweights].name, token.string);
-			if (!PC_ExpectAnyToken(source, &token))
 			{
-				FreeWeightConfig(config);
-				FreeSource(source);
-				return NULL;
-			} //end if
-			newindent = qfalse;
-			if (!strcmp(token.string, "{"))
-			{
-				newindent = qtrue;
+				weight_t *w = &config->weights[config->numweights++];
+				w->name = (char *) GetClearedMemory(strlen(token.string) + 1);
+				strcpy(w->name, token.string);
 				if (!PC_ExpectAnyToken(source, &token))
 				{
-					FreeWeightConfig(config);
+					FreeWeightConfig2(config);
 					FreeSource(source);
 					return NULL;
 				} //end if
-			} //end if
-			if (!strcmp(token.string, "switch"))
-			{
-				fs = ReadFuzzySeperators_r(source);
-				if (!fs)
+				newindent = qfalse;
+				if (!strcmp(token.string, "{"))
 				{
-					FreeWeightConfig(config);
-					FreeSource(source);
-					return NULL;
+					newindent = qtrue;
+					if (!PC_ExpectAnyToken(source, &token))
+					{
+						FreeWeightConfig2(config);
+						FreeSource(source);
+						return NULL;
+					} //end if
 				} //end if
-				config->weights[config->numweights].firstseperator = fs;
-			} //end if
-			else if (!strcmp(token.string, "return"))
-			{
-				fs = (fuzzyseperator_t *) GetClearedMemory(sizeof(fuzzyseperator_t));
-				fs->index = 0;
-				fs->value = MAX_INVENTORYVALUE;
-				fs->next = NULL;
-				fs->child = NULL;
-				if (!ReadFuzzyWeight(source, fs))
+				if (!strcmp(token.string, "switch"))
 				{
-					FreeMemory(fs);
-					FreeWeightConfig(config);
-					FreeSource(source);
-					return NULL;
+					fs = ReadFuzzySeperators_r(source);
+					if (!fs)
+					{
+						FreeWeightConfig2(config);
+						FreeSource(source);
+						return NULL;
+					} //end if
+					w->firstseperator = fs;
 				} //end if
-				config->weights[config->numweights].firstseperator = fs;
-			} //end else if
-			else
-			{
-				SourceError(source, "invalid name %s", token.string);
-				FreeWeightConfig(config);
-				FreeSource(source);
-				return NULL;
-			} //end else
-			if (newindent)
-			{
-				if (!PC_ExpectTokenString(source, "}"))
+				else if (!strcmp(token.string, "return"))
 				{
-					FreeWeightConfig(config);
+					fs = (fuzzyseperator_t *) GetClearedMemory(sizeof(fuzzyseperator_t));
+					fs->index = 0;
+					fs->value = MAX_INVENTORYVALUE;
+					fs->next = NULL;
+					fs->child = NULL;
+					if (!ReadFuzzyWeight(source, fs))
+					{
+						FreeMemory(fs);
+						FreeWeightConfig2(config);
+						FreeSource(source);
+						return NULL;
+					} //end if
+					w->firstseperator = fs;
+				} //end else if
+				else
+				{
+					SourceError(source, "invalid name %s", token.string);
+					FreeWeightConfig2(config);
 					FreeSource(source);
 					return NULL;
+				} //end else
+				if (newindent)
+				{
+					if (!PC_ExpectTokenString(source, "}"))
+					{
+						FreeWeightConfig2(config);
+						FreeSource(source);
+						return NULL;
+					} //end if
 				} //end if
-			} //end if
-			config->numweights++;
+			}
 		} //end if
 		else
 		{
 			SourceError(source, "invalid name %s", token.string);
-			FreeWeightConfig(config);
+			FreeWeightConfig2(config);
 			FreeSource(source);
 			return NULL;
 		} //end else
@@ -848,7 +857,7 @@ static int InterbreedFuzzySeperator_r(fuzzyseperator_t *fs1, fuzzyseperator_t *f
 			botimport.Print(PRT_ERROR, "cannot interbreed weight configs, unequal child\n");
 			return qfalse;
 		} //end if
-		if (!InterbreedFuzzySeperator_r(fs2->child, fs2->child, fsout->child))
+		if (!InterbreedFuzzySeperator_r(fs1->child, fs2->child, fsout->child))
 		{
 			return qfalse;
 		} //end if
@@ -862,7 +871,7 @@ static int InterbreedFuzzySeperator_r(fuzzyseperator_t *fs1, fuzzyseperator_t *f
 		} //end if
 		fsout->weight = (fs1->weight + fs2->weight) / 2;
 		if (fsout->weight > fsout->maxweight) fsout->maxweight = fsout->weight;
-		if (fsout->weight > fsout->minweight) fsout->minweight = fsout->weight;
+		if (fsout->weight < fsout->minweight) fsout->minweight = fsout->weight;
 	} //end else if
 	if (fs1->next)
 	{
