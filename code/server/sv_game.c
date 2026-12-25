@@ -279,13 +279,13 @@ static void SV_LocateGameData( sharedEntity_t *gEnts, unsigned numGEntities, uns
 
 		if ( sizeofGEntity_t < sizeof(sharedEntity_t) || sizeofGEntity_t > gvm->exactDataLength / MAX_GENTITIES ) {
 			Com_Error( ERR_DROP, "%s: bad entity size %u", __func__, sizeofGEntity_t );
-		} else if ( (byte*)gEnts - gvm->dataBase > gvm->exactDataLength - sizeofGEntity_t * MAX_GENTITIES ) {
+		} else if ( !gEnts || (uintptr_t)gEnts < (uintptr_t)gvm->dataBase || (size_t)((byte*)gEnts - gvm->dataBase) > gvm->exactDataLength - sizeofGEntity_t * MAX_GENTITIES ) {
 			Com_Error( ERR_DROP, "%s: entities located out of data segment", __func__ );
 		}
 
 		if ( sizeofGameClient < sizeof(playerState_t) || sizeofGameClient > gvm->exactDataLength / MAX_CLIENTS ) {
 			Com_Error( ERR_DROP, "%s: bad game client size %u", __func__, sizeofGameClient );
-		} else if ( (byte*)clients - gvm->dataBase > gvm->exactDataLength - sizeofGameClient * MAX_CLIENTS ) {
+		} else if ( !clients || (uintptr_t)clients < (uintptr_t)gvm->dataBase || (size_t)((byte*)clients - gvm->dataBase) > gvm->exactDataLength - sizeofGameClient * MAX_CLIENTS ) {
 			Com_Error( ERR_DROP, "%s: clients located out of data segment", __func__ );
 		}
 	}
@@ -559,6 +559,7 @@ static intptr_t SV_GameSystemCalls( intptr_t *args ) {
 		}
 
 	case G_DEBUG_POLYGON_CREATE:
+		VM_CHECKBOUNDS3( gvm, args[3], args[2], sizeof( vec3_t ) );
 		return BotImport_DebugPolygonCreate( args[1], args[2], VMA(3) );
 	case G_DEBUG_POLYGON_DELETE:
 		BotImport_DebugPolygonDelete( args[1] );

@@ -110,7 +110,7 @@ void BotDrawDebugPolygons(void (*drawPoly)(int color, int numPoints, float *poin
 	//bot debugging
 	if (!bot_debug) bot_debug = Cvar_Get("bot_debug", "0", 0);
 	//
-	if (bot_enable && bot_debug->integer) {
+	if ( bot_enable && bot_debug->integer && sv.state == SS_GAME && svs.clients && svs.clients[0].gentity ) {
 		//show reachabilities
 		if (!bot_reachability) bot_reachability = Cvar_Get("bot_reachability", "0", 0);
 		//show ground faces only
@@ -331,7 +331,10 @@ int BotImport_DebugPolygonCreate(int color, int numPoints, vec3_t *points) {
 	bot_debugpoly_t *poly;
 	int i;
 
-	if (!debugpolygons)
+	if ( !debugpolygons )
+		return 0;
+
+	if ( numPoints < 0 || numPoints > (int)ARRAY_LEN( poly->points ) || ( numPoints > 0 && !points ) )
 		return 0;
 
 	for (i = 1; i < bot_maxdebugpolys; i++) 	{
@@ -344,7 +347,9 @@ int BotImport_DebugPolygonCreate(int color, int numPoints, vec3_t *points) {
 	poly->inuse = qtrue;
 	poly->color = color;
 	poly->numPoints = numPoints;
-	Com_Memcpy(poly->points, points, numPoints * sizeof(vec3_t));
+	if ( numPoints > 0 ) {
+		Com_Memcpy(poly->points, points, numPoints * sizeof(vec3_t));
+	}
 	//
 	return i;
 }
@@ -363,11 +368,16 @@ static void BotImport_DebugPolygonShow(int id, int color, int numPoints, vec3_t 
 	if ( (unsigned) id >= bot_maxdebugpolys )
 		return;
 
+	if ( numPoints < 0 || numPoints > (int)ARRAY_LEN( poly->points ) || ( numPoints > 0 && !points ) )
+		return;
+
 	poly = &debugpolygons[id];
 	poly->inuse = qtrue;
 	poly->color = color;
 	poly->numPoints = numPoints;
-	Com_Memcpy(poly->points, points, numPoints * sizeof(vec3_t));
+	if ( numPoints > 0 ) {
+		Com_Memcpy(poly->points, points, numPoints * sizeof(vec3_t));
+	}
 }
 
 /*

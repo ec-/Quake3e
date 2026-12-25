@@ -433,7 +433,18 @@ static leakyBucket_t *SVC_BucketForAddress( const netadr_t *address, int burst, 
 	leakyBucket_t	*bucket;
 	int				i, n;
 
+	if ( address->type != NA_IP
+#ifdef USE_IPV6
+		&& address->type != NA_IP6
+#endif
+	) {
+		return &dummy;
+	}
+
 	for ( bucket = bucketHashes[ hash ], n = 0; bucket; bucket = bucket->next, n++ ) {
+		if ( bucket->type != address->type ) {
+			continue;
+		}
 		switch ( bucket->type ) {
 			case NA_IP:
 				if ( memcmp( bucket->ipv._4, address->ipv._4, 4 ) == 0 ) {
@@ -1435,7 +1446,13 @@ int SV_RateMsec( const client_t *client )
 #endif
 		messageSize += UDPIP_HEADER_SIZE;
 		
-	rateMsec = messageSize * 1000 / ((int) (client->rate * com_timescale->value));
+	{
+		int scaledRate = (int)( client->rate * com_timescale->value );
+		if ( scaledRate < 1 ) {
+			scaledRate = 1;
+		}
+		rateMsec = messageSize * 1000 / scaledRate;
+	}
 	rate = Sys_Milliseconds() - client->netchan.lastSentTime;
 	
 	if ( rate > rateMsec )
