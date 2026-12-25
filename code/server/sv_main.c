@@ -467,7 +467,7 @@ static leakyBucket_t *SVC_BucketForAddress( const netadr_t *address, int burst, 
 		interval = now - bucket->rate.lastTime;
 
 		// Reclaim expired buckets
-		if ( bucket->type != NA_BAD && (unsigned)interval > ( bucket->rate.burst * period ) ) {
+		if ( bucket->type != NA_BAD && period > 0 && (uint64_t)(unsigned)interval > (uint64_t)bucket->rate.burst * (unsigned)period ) {
 			if ( bucket->prev != NULL ) {
 				bucket->prev->next = bucket->next;
 			} else {
@@ -910,7 +910,7 @@ static void SV_ConnectionlessPacket( const netadr_t *from, msg_t *msg ) {
 	MSG_BeginReadingOOB( msg );
 	MSG_ReadLong( msg );		// skip the -1 marker
 
-	if ( !memcmp( "connect ", msg->data + 4, 8 ) ) {
+	if ( msg->cursize >= 12 && !memcmp( "connect ", msg->data + 4, 8 ) ) {
 		if ( msg->cursize > MAX_INFO_STRING*2 ) { // if we assume 200% compression ratio on userinfo
 			if ( com_developer->integer ) {
 				Com_Printf( S_COLOR_DEVEL "%s : connect packet is too long - %i\n", NET_AdrToString( from ), msg->cursize );
@@ -1466,7 +1466,7 @@ int SV_SendQueuedPackets( void )
 	if(delayT >= 0)
 		timeVal = delayT;
 
-	if(sv_dlRate->integer)
+	if(sv_dlRate->integer > 0)
 	{
 		// Rate limiting. This is very imprecise for high
 		// download rates due to millisecond timedelta resolution

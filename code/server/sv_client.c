@@ -346,11 +346,11 @@ static void SV_SetTLD( char *str, const netadr_t *from, qboolean isLAN )
 	if ( !ipdb_loaded )
 		ipdb_loaded = SV_LoadIP4DB( "ip4db.dat" );
 
-	if ( !ipdb_range )
+	if ( !ipdb_range || num_tlds <= 0 )
 		return;
 
 	lo = 0;
-	hi = num_tlds;
+	hi = num_tlds - 1;
 
 	// big-endian to host-endian
 #ifdef Q3_LITTLE_ENDIAN
@@ -493,7 +493,7 @@ void SV_DirectConnect( const netadr_t *from ) {
 	// Check whether this client is banned.
 	if(SV_IsBanned(from, qfalse))
 	{
-		NET_OutOfBandPrint(NS_SERVER, &from, "print\nYou are banned from this server.\n");
+		NET_OutOfBandPrint(NS_SERVER, from, "print\nYou are banned from this server.\n");
 		return;
 	}
 #endif
@@ -1310,6 +1310,10 @@ static void SV_BeginDownload_f( client_t *cl ) {
 	if ( cl->state == CS_ACTIVE )
 		return;
 
+	if ( SVC_RateLimit( &cl->dl_rate, 2, 1000 ) ) {
+		return;
+	}
+
 	// Kill any existing download
 	SV_CloseDownload( cl );
 
@@ -2037,19 +2041,24 @@ qboolean SV_ExecuteClientCommand( client_t *cl, const char *s ) {
 	// We don't do this when the client hasn't been active yet since it's
 	// normal to spam a lot of commands when downloading
 	isBot = cl->netchan.remoteAddress.type == NA_BOT ? qtrue: qfalse;
-	bFloodProtect = !isBot && cl->state >= CS_ACTIVE;
+	bFloodProtect = !isBot && cl->state >= CS_PRIMED;
 
 	// see if it is a server level command
 	for ( ucmd = ucmds; ucmd->name; ucmd++ ) {
 		if ( !strcmp( Cmd_Argv(0), ucmd->name ) ) {
 			if ( ucmd->func == SV_UpdateUserinfo_f ) {
-				if ( bFloodProtect ) {
+				if ( !isBot ) {
 					if ( SVC_RateLimit( &cl->info_rate, 5, 1000 ) ) {
 						return qfalse; // lag flooder
 					}
 				}
-			} else if ( ucmd->func == SV_PrintLocations_f && !sv_clientTLD->integer ) {
-				continue; // bypass this command to the gamecode
+			} else if ( ucmd->func == SV_PrintLocations_f ) {
+				if ( !sv_clientTLD->integer ) {
+					continue; // bypass this command to the gamecode
+				}
+				if ( bFloodProtect && SV_FloodProtect( cl ) ) {
+					return qtrue;
+				}
 			}
 			ucmd->func( cl );
 			bFloodProtect = qfalse;
