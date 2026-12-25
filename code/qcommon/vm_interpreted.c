@@ -21,6 +21,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 ===========================================================================
 */
 #include "vm_local.h"
+// define VM_INTERP_STRICT to make the interpreter trap on out-of-range data
+// addresses instead of masking them (diagnostic only; default = mask like q3lcc)
 
 
 char *VM_Indent( vm_t *vm ) {
@@ -422,14 +424,26 @@ nextInstruction2:
 		//===================================================================
 
 		case OP_LOAD1:
+#ifdef VM_INTERP_STRICT
+			if ( (uint32_t) r0.i > (uint32_t) dataMask )
+				Com_Error( ERR_DROP, "INTERP fault: LOAD1 read 0x%08x (inst %d)", r0.i, (int)( ci - inst ) );
+#endif
 			r0.i = *opStack = image[ r0.i & dataMask ];
 			goto nextInstruction2;
 
 		case OP_LOAD2:
+#ifdef VM_INTERP_STRICT
+			if ( (uint32_t) r0.i > (uint32_t) dataMask )
+				Com_Error( ERR_DROP, "INTERP fault: LOAD2 read 0x%08x (inst %d)", r0.i, (int)( ci - inst ) );
+#endif
 			r0.i = *opStack = *(unsigned short *)&image[ r0.i & dataMask ];
 			goto nextInstruction2;
 
 		case OP_LOAD4:
+#ifdef VM_INTERP_STRICT
+			if ( (uint32_t) r0.i > (uint32_t) dataMask )
+				Com_Error( ERR_DROP, "INTERP fault: LOAD4 read 0x%08x (inst %d)", r0.i, (int)( ci - inst ) );
+#endif
 			r0.i = *opStack = *(int32_t *)&image[ r0.i & dataMask ];
 			goto nextInstruction2;
 

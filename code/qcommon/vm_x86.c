@@ -214,6 +214,10 @@ static	intptr_t *instructionPointers;
 
 static  instruction_t *inst = NULL;
 
+// debug: bounds-check fault diagnostics (see emit_CheckReg / VM_FaultDump)
+static	uint32_t	vmDbgDataMask = 0;
+static	int			vmDbgInstructionCount = 0;
+
 static	int	ip, pass;
 #if JUMP_OPTIMIZE
 static	int jumpSizeChanged;
@@ -1865,15 +1869,58 @@ static void BadOpStack( void )
 }
 
 
-static void BadDataRead( void )
+static void VM_FaultDump( const char *what, uint32_t addr, int ip, uintptr_t procBase, uintptr_t dataBase )
 {
-	Com_Error( ERR_DROP, "program tried to read out of data segment" );
+	int		j;
+	int		*k;
+
+	Com_Printf( S_COLOR_RED "VM bounds-check fault: %s out of data segment\n", what );
+	Com_Printf( "  addr=0x%08x  dataMask=0x%08x  vmInst=%d  procBase=0x%016llx dataBase=0x%016llx\n",
+		addr, vmDbgDataMask, ip, (unsigned long long) procBase, (unsigned long long) dataBase );
+
+	for ( j = ip - 12; j <= ip + 2; j++ ) {
+		if ( j < 0 || j >= vmDbgInstructionCount ) {
+			continue;
+		}
+		Com_Printf( "  inst[%d]: op=%2d val=0x%08x%s\n", j, (int) inst[j].op,
+			(unsigned) inst[j].value, j == ip ? "   <== FAULT" : "" );
+	}
+
+	// dump the VM program stack around procBase so we can see caller frames.
+	// procBase is an absolute address; the 32-bit values stored in the frames
+	// are qvm data-segment offsets (0-based), not absolute pointers.
+	if ( procBase ) {
+		k = (int *) procBase;
+		Com_Printf( "  stack around procBase (val = qvm data offset):\n" );
+		for ( j = -8; j < 40; j++ ) {
+			uint32_t val = (uint32_t) k[j];
+			Com_Printf( "   [pb%+04d] val=0x%08x", j * 4, val );
+			if ( val <= (uint32_t) vmDbgDataMask ) {
+				Com_Printf( "  (offset %u)\n", val );
+			} else if ( (val & 0x7f800000u) == 0x3f800000u || (val & 0x7f800000u) == 0x40000000u
+				|| val == 0xbf800000u || val == 0x3f800000u ) {
+				float f;
+				memcpy( &f, &val, 4 );
+				Com_Printf( "  (float %g)\n", (double) f );
+			} else {
+				Com_Printf( "\n" );
+			}
+		}
+	}
+
+	Com_Error( ERR_DROP, "program tried to %s out of data segment", what );
 }
 
 
-static void BadDataWrite( void )
+static void BadDataRead( uint32_t addr, int ip, uintptr_t procBase, uintptr_t dataBase )
 {
-	Com_Error( ERR_DROP, "program tried to write out of data segment" );
+	VM_FaultDump( "read", addr, ip, procBase, dataBase );
+}
+
+
+static void BadDataWrite( uint32_t addr, int ip, uintptr_t procBase, uintptr_t dataBase )
+{
+	VM_FaultDump( "write", addr, ip, procBase, dataBase );
 }
 
 
@@ -1881,8 +1928,8 @@ static void( *const errJumpPtr )( void ) = ErrJump;
 static void( *const badJumpPtr )( void ) = BadJump;
 static void( *const badStackPtr )( void ) = BadStack;
 static void( *const badOpStackPtr )( void ) = BadOpStack;
-static void( *const badDataReadPtr )( void ) = BadDataRead;
-static void( *const badDataWritePtr )( void ) = BadDataWrite;
+static void( *const badDataReadPtr )( uint32_t, int, uintptr_t, uintptr_t ) = BadDataRead;
+static void( *const badDataWritePtr )( uint32_t, int, uintptr_t, uintptr_t ) = BadDataWrite;
 
 
 static void VM_FreeBuffers( void )
@@ -2193,9 +2240,37 @@ static void emit_CheckReg( vm_t *vm, uint32_t reg, func_t func )
 	emit_op_rx_imm32( X_CMP, reg, vm->dataMask );	// cmp reg, vm->dataMask
 #endif
 
+#if idx64
+	// error reporting: per-site debug stub that records the faulting address
+	// (arg1 = edi) and the VM instruction index (arg2 = esi), then calls the
+	// trap function.  layout:
+	//   ja L_stub / jmp L_next /
+	//   L_stub: mov edi,reg; mov esi,ip; movabs rax,&trapPtr; call [rax] /
+	//   L_next:
+	{
+		const int stubLen = ( reg > R_EDI ? 3 : 2 ) + 5 + 3 + 3 + 10 + 2;
+
+		EmitString( "0F 87" );			// ja L_stub (over the jmp)
+		Emit4( 5 );
+		EmitString( "E9" );				// jmp L_next (over the stub)
+		Emit4( stubLen );
+		emit_op_reg( 0, 0x89, R_EDI, reg );	// mov edi, reg -> faulting address
+		EmitString( "BE" );				// mov esi, ip
+		Emit4( ip );
+		emit_op_reg( 0, 0x89, R_EDX | R_REX, R_PROCBASE | R_REX );	// mov rdx, rbp -> procBase
+		emit_op_reg( 0, 0x89, R_ECX | R_REX, R_DATABASE | R_REX );	// mov rcx, rbx -> dataBase
+		if ( func == FUNC_DATW ) {
+			mov_rx_ptr( R_EAX, &badDataWritePtr );
+		} else {
+			mov_rx_ptr( R_EAX, &badDataReadPtr );
+		}
+		EmitString( "FF 10" );			// call [eax]
+	}
+#else
 	// error reporting
 	EmitString( "0F 87" );			// ja +errorFunction
 	Emit4( funcOffset[ func ] - compiledOfs - 4 );
+#endif
 }
 
 
@@ -3419,6 +3494,8 @@ qboolean VM_Compile( vm_t *vm, vmHeader_t *header ) {
 
 	inst = (instruction_t*)Z_Malloc( (header->instructionCount + 8 ) * sizeof( instruction_t ) );
 	instructionOffsets = (int*)Z_Malloc( header->instructionCount * sizeof( int ) );
+	vmDbgInstructionCount = header->instructionCount;
+	vmDbgDataMask = vm->dataMask;
 
 	errMsg = VM_LoadInstructions( (byte *) header + header->codeOffset, header->codeLength, header->instructionCount, inst );
 	if ( !errMsg ) {
