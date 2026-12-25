@@ -626,11 +626,12 @@ static qboolean ParseStage( shaderStage_t *stage, const char **text )
 			else if ( Q_stricmpn( token, "*lightmap", 9 ) == 0 && token[9] >= '0' && token[9] <= '9' )
 			{
 				const int lightmapIndex = atoi( token + 9 );
-				if ( lightmapIndex < 0 || tr.lightmaps == NULL ) {
+				const int resolvedIndex = tr.mergeLightmaps ? ( lightmapIndex / tr.lightmapMod ) : lightmapIndex;
+				if ( lightmapIndex < 0 || tr.lightmaps == NULL || resolvedIndex < 0 || resolvedIndex >= tr.numLightmaps ) {
 					stage->bundle[0].image[0] = tr.whiteImage;
 				} else {
 					stage->bundle[0].lightmap = LIGHTMAP_INDEX_OFFSET + lightmapIndex; //custom index
-					stage->bundle[0].image[0] = tr.lightmaps[lightmapIndex % tr.lightmapMod];
+					stage->bundle[0].image[0] = tr.lightmaps[resolvedIndex];
 				}
 				continue;
 			}
@@ -1715,7 +1716,7 @@ static void FinishStage( shaderStage_t *stage )
 		// offset lightmap coordinates
 		if ( bundle->lightmap >= LIGHTMAP_INDEX_OFFSET ) {
 			if ( bundle->tcGen == TCGEN_LIGHTMAP ) {
-				texModInfo_t *tmi = &bundle->texMods[bundle->numTexMods];
+				texModInfo_t *tmi;
 				float x, y;
 				const int lightmapIndex = R_GetLightmapCoords( bundle->lightmap - LIGHTMAP_INDEX_OFFSET, &x, &y );
 				// rescale tcMod transform
@@ -1726,7 +1727,12 @@ static void FinishStage( shaderStage_t *stage )
 						tmi->translate[1] *= tr.lightmapScale[1];
 					}
 				}
-				bundle->image[0] = tr.lightmaps[lightmapIndex];
+				if ( tr.lightmaps && lightmapIndex >= 0 && lightmapIndex < tr.numLightmaps ) {
+					bundle->image[0] = tr.lightmaps[lightmapIndex];
+				} else {
+					bundle->image[0] = tr.whiteImage;
+				}
+				tmi = &bundle->texMods[bundle->numTexMods];
 				tmi->type = TMOD_OFFSET;
 				tmi->offset[0] = x - tr.lightmapOffset[0];
 				tmi->offset[1] = y - tr.lightmapOffset[1];
@@ -2479,21 +2485,26 @@ static void FixRenderCommandList( int newShader ) {
 				{
 				int i;
 				drawSurf_t	*drawSurf;
-				shader_t	*sh;
-				int			fogNum;
-				int			entityNum;
-				int			dlightMap;
 				int			sortedIndex;
 				const drawSurfsCommand_t *ds_cmd =  (const drawSurfsCommand_t *)curCmd;
 
 				for ( i = 0, drawSurf = ds_cmd->drawSurfs; i < ds_cmd->numDrawSurfs; i++, drawSurf++ ) {
-					R_DecomposeSort( drawSurf->sort, &entityNum, &sh, &fogNum, &dlightMap );
 					sortedIndex = (( drawSurf->sort >> QSORT_SHADERNUM_SHIFT ) & SHADERNUM_MASK);
 					if ( sortedIndex >= newShader ) {
-						sortedIndex = sh->sortedIndex;
-						drawSurf->sort = (sortedIndex << QSORT_SHADERNUM_SHIFT) | (entityNum << QSORT_REFENTITYNUM_SHIFT) | ( fogNum << QSORT_FOGNUM_SHIFT ) | (int)dlightMap;
+						sortedIndex++;
+						drawSurf->sort = ( drawSurf->sort & ~( (unsigned)SHADERNUM_MASK << QSORT_SHADERNUM_SHIFT ) ) | ( (unsigned)sortedIndex << QSORT_SHADERNUM_SHIFT );
 					}
 				}
+#ifdef USE_PMLIGHT
+				for ( i = 0; i < ds_cmd->refdef.numLitSurfs; i++ ) {
+					litSurf_t *litSurf = &ds_cmd->refdef.litSurfs[i];
+					sortedIndex = (( litSurf->sort >> QSORT_SHADERNUM_SHIFT ) & SHADERNUM_MASK);
+					if ( sortedIndex >= newShader ) {
+						sortedIndex++;
+						litSurf->sort = ( litSurf->sort & ~( (unsigned)SHADERNUM_MASK << QSORT_SHADERNUM_SHIFT ) ) | ( (unsigned)sortedIndex << QSORT_SHADERNUM_SHIFT );
+					}
+				}
+#endif
 				curCmd = (const void *)(ds_cmd + 1);
 				break;
 				}

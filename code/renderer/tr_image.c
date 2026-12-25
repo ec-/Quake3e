@@ -259,7 +259,7 @@ static void ResampleTexture( unsigned *in, int inwidth, int inheight, unsigned *
 	if ( outwidth > ARRAY_LEN( p1 ) )
 		ri.Error( ERR_DROP, "ResampleTexture: max width" );
 								
-	fracstep = inwidth * 0x10000 / outwidth;
+	fracstep = (unsigned)( (uint64_t)(unsigned)inwidth * 0x10000ULL / (unsigned)outwidth );
 
 	frac = fracstep>>2;
 	for ( i=0 ; i<outwidth ; i++ ) {
@@ -639,6 +639,13 @@ static void Upload32( byte *data, int x, int y, int width, int height, image_t *
 		scaled_height >>= 1;
 		x >>= 1;
 		y >>= 1;
+	}
+
+	if ( scaled_width < 1 ) {
+		scaled_width = 1;
+	}
+	if ( scaled_height < 1 ) {
+		scaled_height = 1;
 	}
 
 	if ( scaled_width != width || scaled_height != height ) {
@@ -1685,7 +1692,7 @@ qhandle_t RE_RegisterSkin( const char *name ) {
 	//R_IssuePendingRenderCommands();
 
 	// If not a .skin file, load as a single shader
-	if ( strcmp( name + strlen( name ) - 5, ".skin" ) ) {
+	if ( !COM_CompareExtension( name, ".skin" ) ) {
 		skin->numSurfaces = 1;
 		skin->surfaces = ri.Hunk_Alloc( sizeof( skinSurface_t ), h_low );
 		skin->surfaces[0].shader = R_FindShader( name, LIGHTMAP_NONE, qtrue );

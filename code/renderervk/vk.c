@@ -2636,7 +2636,7 @@ static void vk_create_geometry_buffers( VkDeviceSize size )
 		SET_OBJECT_NAME( vk.tess[i].vertex_buffer, va( "geometry buffer %i", i ), VK_DEBUG_REPORT_OBJECT_TYPE_BUFFER_EXT );
 	}
 
-	SET_OBJECT_NAME( vk.geometry_buffer_memory, "geometry buffer memory", VK_DEBUG_REPORT_OBJECT_TYPE_BUFFER_EXT );
+	SET_OBJECT_NAME( vk.geometry_buffer_memory, "geometry buffer memory", VK_DEBUG_REPORT_OBJECT_TYPE_DEVICE_MEMORY_EXT );
 
 	vk.geometry_buffer_size = vb_memory_requirements.size;
 
@@ -3589,7 +3589,7 @@ static void vk_create_attachments( void )
 	SET_OBJECT_NAME( vk.color_image, "color attachment", VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_EXT );
 	SET_OBJECT_NAME( vk.color_image_view, "color attachment", VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_VIEW_EXT );
 
-	SET_OBJECT_NAME( vk.capture.image, "capture image", VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_VIEW_EXT );
+	SET_OBJECT_NAME( vk.capture.image, "capture image", VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_EXT );
 	SET_OBJECT_NAME( vk.capture.image_view, "capture image view", VK_DEBUG_REPORT_OBJECT_TYPE_IMAGE_VIEW_EXT );
 
 	for ( i = 0; i < ARRAY_LEN( vk.bloom_image ); i++ )
@@ -4004,19 +4004,27 @@ void vk_initialize( void )
 
 	// multisampling
 
-	vkMaxSamples = MIN( props.limits.sampledImageColorSampleCounts, props.limits.sampledImageDepthSampleCounts );
+	vkMaxSamples = props.limits.framebufferColorSampleCounts &
+		props.limits.framebufferDepthSampleCounts &
+		props.limits.sampledImageColorSampleCounts &
+		props.limits.sampledImageDepthSampleCounts;
+	if ( vkMaxSamples == 0 ) {
+		vkMaxSamples = VK_SAMPLE_COUNT_1_BIT;
+	}
 
 	if ( /*vk.fboActive &&*/ vk.msaaActive ) {
 		VkSampleCountFlags mask = vkMaxSamples;
 		vkSamples = MAX( log2pad( r_ext_multisample->integer, 1 ), VK_SAMPLE_COUNT_2_BIT );
-		while ( vkSamples > mask )
-				vkSamples >>= 1;
+		while ( vkSamples > VK_SAMPLE_COUNT_1_BIT && !( vkSamples & mask ) )
+			vkSamples >>= 1;
 		ri.Printf( PRINT_ALL, "...using %ix MSAA\n", vkSamples );
 	} else {
 		vkSamples = VK_SAMPLE_COUNT_1_BIT;
 	}
 
-	vk.screenMapSamples = MIN( vkMaxSamples, VK_SAMPLE_COUNT_4_BIT );
+	vk.screenMapSamples = VK_SAMPLE_COUNT_4_BIT;
+	while ( vk.screenMapSamples > VK_SAMPLE_COUNT_1_BIT && !( vk.screenMapSamples & vkMaxSamples ) )
+		vk.screenMapSamples >>= 1;
 
 	vk.screenMapWidth = (float) glConfig.vidWidth / 16.0;
 	if ( vk.screenMapWidth < 4 )
@@ -4787,6 +4795,10 @@ void vk_create_image( image_t *image, int width, int height, int mip_levels ) {
 
 	VkFormat format = image->internalFormat;
 
+	if ( image->handle || image->view ) {
+		vk_wait_idle();
+	}
+
 	if ( image->handle ) {
 		qvkDestroyImage( vk.device, image->handle, NULL );
 		image->handle = VK_NULL_HANDLE;
@@ -5237,7 +5249,7 @@ void vk_create_post_process_pipeline( int program_index, uint32_t width, uint32_
 	vertex_input_state.vertexBindingDescriptionCount = 0;
 	vertex_input_state.pVertexBindingDescriptions = NULL;
 	vertex_input_state.vertexAttributeDescriptionCount = 0;
-	vertex_input_state.pVertexBindingDescriptions = NULL;
+	vertex_input_state.pVertexAttributeDescriptions = NULL;
 
 	// shaders
 	set_shader_stage_desc( shader_stages+0, VK_SHADER_STAGE_VERTEX_BIT, vk.modules.gamma_vs, "main" );
@@ -5470,7 +5482,7 @@ void vk_create_blur_pipeline( uint32_t index, uint32_t width, uint32_t height, q
 	vertex_input_state.vertexBindingDescriptionCount = 0;
 	vertex_input_state.pVertexBindingDescriptions = NULL;
 	vertex_input_state.vertexAttributeDescriptionCount = 0;
-	vertex_input_state.pVertexBindingDescriptions = NULL;
+	vertex_input_state.pVertexAttributeDescriptions = NULL;
 
 	// shaders
 	set_shader_stage_desc( shader_stages+0, VK_SHADER_STAGE_VERTEX_BIT, vk.modules.gamma_vs, "main" );
@@ -7234,7 +7246,11 @@ static void vk_begin_render_pass( VkRenderPass renderPass, VkFramebuffer frameBu
 #ifndef USE_REVERSED_DEPTH
 		clear_values[1].depthStencil.depth = 1.0;
 #endif
-		render_pass_begin_info.clearValueCount = vk.msaaActive ? 3 : 2;
+		if ( vk.renderPassIndex == RENDER_PASS_SCREENMAP ) {
+			render_pass_begin_info.clearValueCount = ( vk.screenMapSamples > VK_SAMPLE_COUNT_1_BIT ) ? 3 : 2;
+		} else {
+			render_pass_begin_info.clearValueCount = vk.msaaActive ? 3 : 2;
+		}
 		render_pass_begin_info.pClearValues = clear_values;
 
 		vk_world.dirty_depth_attachment = 0;
@@ -7426,7 +7442,6 @@ _retry:
 
 	if ( vk.swapchain_images_inited[ vk.cmd->swapchain_image_index ] == qfalse ) {
 		// perform initial swapchain image layout transition
-		vk.swapchain_images_inited[ vk.cmd->swapchain_image_index ] = qtrue;
 		record_image_layout_transition( vk.cmd->command_buffer, vk.swapchain_images[ vk.cmd->swapchain_image_index ],
 			VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, vk.initSwapchainLayout,
 			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0 );
@@ -7495,6 +7510,21 @@ static void vk_resize_geometry_buffer( void )
 	qvkResetCommandBuffer( vk.cmd->command_buffer, 0 );
 
 	vk_wait_idle();
+
+	vk.renderPassIndex = RENDER_PASS_MAIN;
+#ifdef USE_UPLOAD_QUEUE
+	vk_wait_staging_buffer();
+	if ( vk.image_uploaded != VK_NULL_HANDLE ) {
+		VkSemaphoreCreateInfo desc;
+		qvkDestroySemaphore( vk.device, vk.image_uploaded2, NULL );
+		desc.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+		desc.pNext = NULL;
+		desc.flags = 0;
+		VK_CHECK( qvkCreateSemaphore( vk.device, &desc, NULL, &vk.image_uploaded2 ) );
+		vk.image_uploaded = VK_NULL_HANDLE;
+	}
+	vk.rendering_finished = VK_NULL_HANDLE;
+#endif
 
 	vk_release_geometry_buffers();
 
@@ -7628,6 +7658,7 @@ void vk_end_frame( void )
 	}
 
 	VK_CHECK( qvkQueueSubmit( vk.queue, 1, &submit_info, vk.cmd->rendering_finished_fence ) );
+	vk.swapchain_images_inited[ vk.cmd->swapchain_image_index ] = qtrue;
 	vk.cmd->waitForFence = qtrue;
 
 	// presentation may take undefined time to complete, we can't measure it in a reliable way

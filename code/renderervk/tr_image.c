@@ -111,8 +111,8 @@ void GL_TextureMode( const char *string ) {
 	vk_update_attachment_descriptors();
 	for ( i = 0; i < tr.numImages; i++ ) {
 		img = tr.images[i];
-		if ( img->flags & IMGFLAG_MIPMAP ) {
-			vk_update_descriptor_set( img, qtrue );
+		if ( img->descriptor != VK_NULL_HANDLE && img->view != VK_NULL_HANDLE ) {
+			vk_update_descriptor_set( img, ( img->flags & IMGFLAG_MIPMAP ) ? qtrue : qfalse );
 		}
 	}
 #else
@@ -300,7 +300,7 @@ static void ResampleTexture( unsigned *in, int inwidth, int inheight, unsigned *
 	if ( outwidth > ARRAY_LEN( p1 ) )
 		ri.Error( ERR_DROP, "ResampleTexture: max width" );
 								
-	fracstep = inwidth * 0x10000 / outwidth;
+	fracstep = (unsigned)( (uint64_t)(unsigned)inwidth * 0x10000ULL / (unsigned)outwidth );
 
 	frac = fracstep>>2;
 	for ( i=0 ; i<outwidth ; i++ ) {
@@ -628,6 +628,13 @@ static void generate_image_upload_data( image_t *image, byte *data, Image_Upload
 		|| scaled_height > glConfig.maxTextureSize ) {
 		scaled_width >>= 1;
 		scaled_height >>= 1;
+	}
+
+	if ( scaled_width < 1 ) {
+		scaled_width = 1;
+	}
+	if ( scaled_height < 1 ) {
+		scaled_height = 1;
 	}
 
 	upload_data->buffer = (byte*) ri.Hunk_AllocateTempMemory( 2 * 4 * scaled_width * scaled_height );
@@ -1972,7 +1979,7 @@ qhandle_t RE_RegisterSkin( const char *name ) {
 	skin->numSurfaces = 0;
 
 	// If not a .skin file, load as a single shader
-	if ( strcmp( name + strlen( name ) - 5, ".skin" ) ) {
+	if ( !COM_CompareExtension( name, ".skin" ) ) {
 		skin->numSurfaces = 1;
 		skin->surfaces = ri.Hunk_Alloc( sizeof( skinSurface_t ), h_low );
 		skin->surfaces[0].shader = R_FindShader( name, LIGHTMAP_NONE, qtrue );

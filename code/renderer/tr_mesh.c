@@ -307,13 +307,20 @@ void R_AddMD3Surfaces( trRefEntity_t *ent ) {
 
 	//
 	// Validate the frames so there is no chance of a crash.
+	//
+	// compute LOD
+	//
+	lod = R_ComputeLOD( ent );
+
+	header = tr.currentModel->md3[lod];
+
 	// This will write directly into the entity structure, so
 	// when the surfaces are rendered, they don't need to be
 	// range checked again.
 	//
-	if ( (ent->e.frame >= tr.currentModel->md3[0]->numFrames) 
+	if ( (ent->e.frame >= header->numFrames)
 		|| (ent->e.frame < 0)
-		|| (ent->e.oldframe >= tr.currentModel->md3[0]->numFrames)
+		|| (ent->e.oldframe >= header->numFrames)
 		|| (ent->e.oldframe < 0) ) {
 			ri.Printf( PRINT_DEVELOPER, "R_AddMD3Surfaces: no such frame %d to %d for '%s'\n",
 				ent->e.oldframe, ent->e.frame,
@@ -321,13 +328,6 @@ void R_AddMD3Surfaces( trRefEntity_t *ent ) {
 			ent->e.frame = 0;
 			ent->e.oldframe = 0;
 	}
-
-	//
-	// compute LOD
-	//
-	lod = R_ComputeLOD( ent );
-
-	header = tr.currentModel->md3[lod];
 
 	//
 	// cull the entire model if merged bounding box of both frames
@@ -395,7 +395,7 @@ void R_AddMD3Surfaces( trRefEntity_t *ent ) {
 			shader = tr.defaultShader;
 		} else {
 			md3Shader = (md3Shader_t *) ( (byte *)surface + surface->ofsShaders );
-			md3Shader += ent->e.skinNum % surface->numShaders;
+			md3Shader += (unsigned)ent->e.skinNum % (unsigned)surface->numShaders;
 			shader = tr.shaders[ md3Shader->shaderIndex ];
 		}
 
