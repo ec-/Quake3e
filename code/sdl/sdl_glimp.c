@@ -302,7 +302,9 @@ static int GLW_SetMode( int mode, const char *modeFS, qboolean fullscreen, qbool
 		flags |= SDL_WINDOW_BORDERLESS;
 	}
 
-	//flags |= SDL_WINDOW_ALLOW_HIGHDPI;
+#ifdef MACOS_X
+	flags |= SDL_WINDOW_ALLOW_HIGHDPI;
+#endif
 
 	colorBits = r_colorbits->value;
 
