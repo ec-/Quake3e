@@ -755,7 +755,7 @@ static int Com_DL_CallbackProgress( void *data, double dltotal, double dlnow, do
 		Cvar_SetIntegerValue( "cl_downloadCount", dl->Count );
 	}
 
-	if ( dl->Size ) {
+	if ( dltotal > 0 ) {
 #if CURL_AT_LEAST_VERSION(7, 32, 0)
 		percentage = ( dlnow * 100 ) / dltotal;
 #else
