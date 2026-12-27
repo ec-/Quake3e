@@ -410,7 +410,10 @@ static void SV_AddEntitiesVisibleFromPoint( const vec3_t origin, clientSnapshot_
 						break;
 					}
 				}
-				if ( l > svEnt->lastCluster ) {
+				// Suggested solution "if ( l > svEnt->lastCluster )" brings PVS regression on middle double doors on q3tourney4, see issue #496:
+				// Entities that overflow MAX_ENT_CLUSTERS were usually sent even when no cluster was visible, because l ends at lastCluster + 1.
+				// Large doors relied on that to be heard from outside the PVS
+				if ( l == svEnt->lastCluster ) {
 					continue;	// not visible
 				}
 			} else {

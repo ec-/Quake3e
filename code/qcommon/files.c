@@ -1677,7 +1677,6 @@ extern qboolean		com_fullyInitialized;
 
 int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueFILE ) {
 	const searchpath_t	*search;
-	char			*netpath;
 	pack_t			*pak;
 	fileInPack_t	*pakFile;
 	directory_t		*dir;
@@ -1734,6 +1733,7 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 					pakFile = pakFile->next;
 				} while ( pakFile != NULL );
 			} else if ( search->dir && search->policy != DIR_DENY ) {
+				char *netpath;
 				if ( search->policy != DIR_STATIC && FS_BannedPakFile( filename ) ) {
 					continue;
 				}
@@ -5284,10 +5284,10 @@ const char *FS_ReferencedPakPureChecksums( int maxlen ) {
 
 	// last checksum is the encoded number of referenced pk3s
 	checksum ^= numPaks;
-	s = Q_stradd( s, va( "%i ", checksum ) );
+	s = Q_stradd( s, va( "%i", checksum ) );
 	if ( s > max ) { 
 		// client-side overflow
-		Com_Printf( S_COLOR_YELLOW "WARNING: pure checksum list is too long (%i), you might be not able to play on remote server!\n", (int)(s - info) );
+		Com_Printf( S_COLOR_WARNING "WARNING: pure checksum list is too long (%i), you might be not able to play on remote server!\n", (int)(s - info) );
 		*max = '\0';
 	}
 	

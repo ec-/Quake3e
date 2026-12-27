@@ -469,10 +469,6 @@ static void SCR_DrawDebugGraph( void )
 		w, cl_graphheight->integer, 0, 0, 0, 0, cls.whiteShader );
 	re.SetColor( NULL );
 
-	if ( cl_graphheight->integer <= 0 ) {
-		return;
-	}
-
 	for (a=0 ; a<w ; a++)
 	{
 		i = (ARRAY_LEN(values)+current-1-(a % ARRAY_LEN(values))) % ARRAY_LEN(values);

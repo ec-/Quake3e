@@ -1446,13 +1446,9 @@ int SV_RateMsec( const client_t *client )
 #endif
 		messageSize += UDPIP_HEADER_SIZE;
 		
-	{
-		int scaledRate = (int)( client->rate * com_timescale->value );
-		if ( scaledRate < 1 ) {
-			scaledRate = 1;
-		}
-		rateMsec = messageSize * 1000 / scaledRate;
-	}
+	// (client->rate * com_timescale->value) is guaranteed to be greater than 0
+	rateMsec = messageSize * 1000 / ((int)(client->rate * com_timescale->value));
+
 	rate = Sys_Milliseconds() - client->netchan.lastSentTime;
 	
 	if ( rate > rateMsec )
