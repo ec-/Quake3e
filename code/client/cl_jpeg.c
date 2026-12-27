@@ -79,7 +79,7 @@ static void CL_JPGOutputMessage(j_common_ptr cinfo)
 }
 
 
-void CL_LoadJPG( const char *filename, unsigned char **pic, int *width, int *height )
+void CL_LoadJPG( const char *filename, unsigned char **pic, int *width, int *height, int flags )
 {
 	/* This struct contains the JPEG decompression parameters and pointers to
 	* working space (which is allocated as needed by the JPEG library).
@@ -117,7 +117,7 @@ void CL_LoadJPG( const char *filename, unsigned char **pic, int *width, int *hei
 	 * requires it in order to read binary files.
 	*/
 
-	len = FS_ReadFile( ( char * ) filename, &fbuffer.v );
+	len = FS_ReadFile2( ( char * ) filename, &fbuffer.v, flags );
 	if ( !fbuffer.b || len < 0 ) {
 		return;
 	}

@@ -1719,15 +1719,16 @@ static qboolean FS_BannedPakFile( const char *filename )
 
 /*
 ===========
-FS_FOpenFileRead
+FS_FOpenFileRead2
 
 Finds the file in the search path.
 Returns filesize and an open FILE pointer.
 Used for streaming data out of either a
 separate file or a ZIP file.
+flags controls which search branches are queried (FS_MATCH_PK3s, FS_MATCH_EXTERN, FS_MATCH_ANY).
 ===========
 */
-int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueFILE ) {
+int FS_FOpenFileRead2( const char *filename, fileHandle_t *file, qboolean uniqueFILE, int flags ) {
 	const searchpath_t	*search;
 	pack_t			*pak;
 	fileInPack_t	*pakFile;
@@ -1778,7 +1779,7 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 	//
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
 		// is the element a pak file?
-		if ( search->pack && search->pack->hashTable[ (hash = fullHash & (search->pack->hashSize-1)) ] ) {
+		if ( ( flags & FS_MATCH_PK3s ) && search->pack && search->pack->hashTable[ (hash = fullHash & (search->pack->hashSize-1)) ] ) {
 			// disregard if it doesn't match one of the allowed pure pak files
 			if ( !FS_PakIsPure( search->pack ) ) {
 				continue;
@@ -1797,7 +1798,7 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 				}
 				pakFile = pakFile->next;
 			} while ( pakFile != NULL );
-		} else if ( search->dir && search->policy != DIR_DENY ) {
+		} else if ( ( flags & FS_MATCH_EXTERN ) && search->dir && search->policy != DIR_DENY ) {
 			if ( search->policy != DIR_STATIC && FS_BannedPakFile( filename ) ) {
 				continue;
 			}
@@ -1821,6 +1822,16 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 	}
 
 	return -1;
+}
+
+
+/*
+===========
+FS_FOpenFileRead
+===========
+*/
+int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueFILE ) {
+	return FS_FOpenFileRead2( filename, file, uniqueFILE, FS_MATCH_ANY );
 }
 
 
@@ -2208,13 +2219,13 @@ qboolean FS_FileIsInPAK( const char *filename, int *pChecksum, char *pakName ) {
 
 /*
 ============
-FS_ReadFile
+FS_ReadFile2
 
 Filename are relative to the quake search path
 a null buffer will just return the file length without loading
 ============
 */
-int FS_ReadFile( const char *qpath, void **buffer ) {
+int FS_ReadFile2( const char *qpath, void **buffer, int flags ) {
 	fileHandle_t	h;
 	byte*			buf;
 	qboolean		isConfig;
@@ -2276,7 +2287,7 @@ int FS_ReadFile( const char *qpath, void **buffer ) {
 	}
 
 	// look for it in the filesystem or pack files
-	len = FS_FOpenFileRead( qpath, &h, qfalse );
+	len = FS_FOpenFileRead2( qpath, &h, qfalse, flags );
 	if ( h == FS_INVALID_HANDLE ) {
 		if ( buffer ) {
 			*buffer = NULL;
@@ -2326,6 +2337,16 @@ int FS_ReadFile( const char *qpath, void **buffer ) {
 		FS_Flush( com_journalDataFile );
 	}
 	return len;
+}
+
+
+/*
+============
+FS_ReadFile
+============
+*/
+int FS_ReadFile( const char *qpath, void **buffer ) {
+	return FS_ReadFile2( qpath, buffer, FS_MATCH_ANY );
 }
 
 

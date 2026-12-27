@@ -1151,7 +1151,7 @@ image_t *R_CreateImage( const char *name, const char *name2, byte *pic, int widt
 typedef struct
 {
 	const char *ext;
-	void (*ImageLoader)( const char *, unsigned char **, int *, int * );
+	void (*ImageLoader)( const char *, unsigned char **, int *, int *, int );
 } imageExtToLoaderMap_t;
 
 // Note that the ordering indicates the order of preference used
@@ -1178,11 +1178,11 @@ Loads any of the supported image types into a canonical
 */
 static const char *R_LoadImage( const char *name, byte **pic, int *width, int *height )
 {
+	static const int fsStages[] = { FS_MATCH_PK3s, FS_MATCH_EXTERN };
 	static char localName[ MAX_QPATH ];
 	const char *altName, *ext;
-	//qboolean orgNameFailed = qfalse;
 	int orgLoader = -1;
-	int i;
+	int i, stage;
 
 	*pic = NULL;
 	*width = 0;
@@ -1193,59 +1193,50 @@ static const char *R_LoadImage( const char *name, byte **pic, int *width, int *h
 	ext = COM_GetExtension( localName );
 	if ( *ext )
 	{
-		// Look for the correct loader and use it
+		// Look for the correct loader
 		for ( i = 0; i < numImageLoaders; i++ )
 		{
 			if ( !Q_stricmp( ext, imageLoaders[ i ].ext ) )
 			{
-				// Load
-				imageLoaders[ i ].ImageLoader( localName, pic, width, height );
-				break;
-			}
-		}
-
-		// A loader was found
-		if ( i < numImageLoaders )
-		{
-			if ( *pic == NULL )
-			{
-				// Loader failed, most likely because the file isn't there;
-				// try again without the extension
-				//orgNameFailed = qtrue;
 				orgLoader = i;
 				COM_StripExtension( name, localName, MAX_QPATH );
-			}
-			else
-			{
-				// Something loaded
-				return localName;
+				break;
 			}
 		}
 	}
 
-	// Try and find a suitable match using all
-	// the image formats supported
-	for ( i = 0; i < numImageLoaders; i++ )
+	// Stage 1: pak-only loads; Stage 2: dir-only loads
+	for ( stage = 0; stage < ARRAY_LEN( fsStages ); stage++ )
 	{
-		if ( i == orgLoader )
-			continue;
+		const int fsFlags = fsStages[ stage ];
 
-		altName = va( "%s.%s", localName, imageLoaders[ i ].ext );
-
-		// Load
-		imageLoaders[ i ].ImageLoader( altName, pic, width, height );
-
-		if ( *pic )
+		if ( orgLoader != -1 )
 		{
-#if 0
-			if ( orgNameFailed )
+			imageLoaders[ orgLoader ].ImageLoader( name, pic, width, height, fsFlags );
+			if ( *pic )
 			{
-				ri.Printf( PRINT_DEVELOPER, S_COLOR_YELLOW "WARNING: %s not present, using %s instead\n",
-						name, altName );
+				Q_strncpyz( localName, name, sizeof( localName ) );
+				return localName;
 			}
-#endif
-			Q_strncpyz( localName, altName, sizeof( localName ) );
-			break;
+		}
+
+		// Try and find a suitable match using all
+		// the image formats supported
+		for ( i = 0; i < numImageLoaders; i++ )
+		{
+			if ( i == orgLoader )
+				continue;
+
+			altName = va( "%s.%s", localName, imageLoaders[ i ].ext );
+
+			// Load
+			imageLoaders[ i ].ImageLoader( altName, pic, width, height, fsFlags );
+
+			if ( *pic )
+			{
+				Q_strncpyz( localName, altName, sizeof( localName ) );
+				return localName;
+			}
 		}
 	}
 

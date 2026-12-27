@@ -187,6 +187,7 @@ typedef struct {
 	// NULL can be passed for buf to just determine existence
 	//int		(*FS_FileIsInPAK)( const char *name, int *pCheckSum );
 	int		(*FS_ReadFile)( const char *name, void **buf );
+	int		(*FS_ReadFile2)( const char *name, void **buf, int flags );
 	void	(*FS_FreeFile)( void *buf );
 	char **	(*FS_ListFiles)( const char *name, const char *extension, int *numfilesfound );
 	void	(*FS_FreeFileList)( char **filelist );
@@ -202,7 +203,7 @@ typedef struct {
 
 	size_t	(*CL_SaveJPGToBuffer)( byte *buffer, size_t bufSize, int quality, int image_width, int image_height, byte *image_buffer, int padding );
 	void	(*CL_SaveJPG)( const char *filename, int quality, int image_width, int image_height, byte *image_buffer, int padding );
-	void	(*CL_LoadJPG)( const char *filename, unsigned char **pic, int *width, int *height );
+	void	(*CL_LoadJPG)( const char *filename, unsigned char **pic, int *width, int *height, int flags );
 
 	qboolean (*CL_IsMinimized)( void );
 	void	(*CL_SetScaling)( float factor, int captureWidth, int captureHeight );

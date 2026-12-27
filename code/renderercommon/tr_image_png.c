@@ -214,7 +214,7 @@ struct BufferedFile
  *  Read a file into a buffer.
  */
 
-static struct BufferedFile *ReadBufferedFile(const char *name)
+static struct BufferedFile *ReadBufferedFile(const char *name, int flags)
 {
 	struct BufferedFile *BF;
 	union {
@@ -254,7 +254,7 @@ static struct BufferedFile *ReadBufferedFile(const char *name)
 	 *  Read the file.
 	 */
 
-	BF->Length = ri.FS_ReadFile((char *) name, &buffer.v);
+	BF->Length = ri.FS_ReadFile2((char *) name, &buffer.v, flags);
 	BF->Buffer = buffer.b;
 
 	/*
@@ -1919,7 +1919,7 @@ static qboolean DecodeImageInterlaced(struct PNG_Chunk_IHDR *IHDR,
  *  The PNG loader
  */
 
-void R_LoadPNG(const char *name, byte **pic, int *width, int *height)
+void R_LoadPNG(const char *name, byte **pic, int *width, int *height, int flags)
 {
 	struct BufferedFile *ThePNG;
 	byte *OutBuffer;
@@ -1978,7 +1978,7 @@ void R_LoadPNG(const char *name, byte **pic, int *width, int *height)
 	 *  Read the file.
 	 */
 
-	ThePNG = ReadBufferedFile(name);
+	ThePNG = ReadBufferedFile(name, flags);
 	if(!ThePNG)
 	{
 		return;

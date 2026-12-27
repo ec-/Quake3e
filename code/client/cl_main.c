@@ -3467,6 +3467,7 @@ static void CL_InitRef( void ) {
 	rimp.CM_DrawDebugSurface = CM_DrawDebugSurface;
 
 	rimp.FS_ReadFile = FS_ReadFile;
+	rimp.FS_ReadFile2 = FS_ReadFile2;
 	rimp.FS_FreeFile = FS_FreeFile;
 	rimp.FS_WriteFile = FS_WriteFile;
 	rimp.FS_FreeFileList = FS_FreeFileList;
