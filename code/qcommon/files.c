@@ -1779,6 +1779,7 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 				pakFile = pakFile->next;
 			} while ( pakFile != NULL );
 		} else if ( search->dir && search->policy != DIR_DENY ) {
+			char *netpath;
 			if ( search->policy != DIR_STATIC && FS_BannedPakFile( filename ) ) {
 				continue;
 			}
