@@ -119,7 +119,7 @@ int			com_frameTime;
 static int	com_frameNumber;
 
 qboolean	com_errorEntered = qfalse;
-qboolean	com_fullyInitialized = qfalse;
+static qboolean com_fullyInitialized = qfalse;
 
 // renderer window states
 qboolean	gw_minimized = qfalse; // this will be always true for dedicated servers
