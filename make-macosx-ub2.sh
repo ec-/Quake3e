@@ -27,18 +27,12 @@ else
 fi
 
 # x86_64 client and server
-#if [ -d build/release-release-x86_64 ]; then
-#	rm -r build/release-darwin-x86_64
-#fi
-(PLATFORM=darwin ARCH=x86_64 make -j$NCPU) || exit 1;
+(MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET_X86_64:-10.13}" PLATFORM=darwin ARCH=x86_64 make -j$NCPU USE_RENDERER_DLOPEN=1 USE_VULKAN=1) || exit 1;
 
 echo;echo
 
 # aarch64 client and server
-#if [ -d build/release-release-aarch64 ]; then
-#	rm -r build/release-darwin-aarch64
-#fi
-(PLATFORM=darwin ARCH=aarch64 make -j$NCPU) || exit 1;
+(MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET_ARM64:-11.0}" PLATFORM=darwin ARCH=aarch64 make -j$NCPU USE_RENDERER_DLOPEN=1 USE_VULKAN=1) || exit 1;
 
 echo
 
@@ -46,7 +40,7 @@ echo
 if [ -d build/release-darwin-universal2 ]; then
 	rm -r build/release-darwin-universal2
 fi
-"./make-macosx-app.sh" release
+MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET_X86_64:-10.13}" "./make-macosx-app.sh" release
 
 if [ "$1" == "notarize" ]; then
 	# user-specific values
@@ -61,9 +55,8 @@ if [ "$1" == "notarize" ]; then
 	# signing password is app-specific (https://appleid.apple.com/account/manage) and stored in Keychain (as "notarize-app" in this case)
 	ASC_PASSWORD="@keychain:notarize-app"
 
-	# ProviderShortname can be found with
-	# xcrun altool --list-providers -u your@apple.id -p "@keychain:notarize-app"
-	ASC_PROVIDER="XXXXXXXXX"
+	# Apple Developer Team ID (10-character alphanumeric string)
+	ASC_TEAM_ID="XXXXXXXXXX"
 	# ****************************************************************************************
 
 	source make-macosx-values.local
@@ -80,66 +73,35 @@ if [ "$1" == "notarize" ]; then
 	# Post-notarized zip file (shipped)
 	POST_NOTARIZED_ZIP="quake3e_notarized.zip"
 
-	BUNDLE_ID="org.quake3e.quake3e"
-
-	# allows for unsigned executable memory in hardened runtime
-	# see: https://developer.apple.com/documentation/bundleresources/entitlements/com_apple_security_cs_allow-unsigned-executable-memory
-	ENTITLEMENTS_FILE="misc/xcode/quake3e/quake3e.entitlements"
+	# Optional entitlements file (e.g. com.apple.security.cs.allow-unsigned-executable-memory for QVM JIT)
+	ENTITLEMENTS_ARGS=()
+	if [ -n "${ENTITLEMENTS_FILE}" ] && [ -f "${ENTITLEMENTS_FILE}" ]; then
+		ENTITLEMENTS_ARGS=(--entitlements "${ENTITLEMENTS_FILE}")
+	fi
 
 	# sign the resulting app bundle
 	echo "signing..."
-	codesign --force --options runtime --deep --entitlements "${ENTITLEMENTS_FILE}" --sign "${SIGNING_IDENTITY}" ${RELEASE_LOCATION}/${RELEASE_BUILD}
+	codesign --force --options runtime --deep "${ENTITLEMENTS_ARGS[@]}" --sign "${SIGNING_IDENTITY}" "${RELEASE_LOCATION}/${RELEASE_BUILD}" || exit 1
 
-	cd ${RELEASE_LOCATION}
-
-	# notarize app
-	# script taken from https://github.com/rednoah/notarize-app
+	cd "${RELEASE_LOCATION}" || exit 1
 
 	# create the zip to send to the notarization service
 	echo "zipping..."
-	ditto -c -k --sequesterRsrc --keepParent ${RELEASE_BUILD} ${PRE_NOTARIZED_ZIP}
-
-	# create temporary files
-	NOTARIZE_APP_LOG=$(mktemp -t notarize-app)
-	NOTARIZE_INFO_LOG=$(mktemp -t notarize-info)
-
-	# delete temporary files on exit
-	function finish {
-		rm "$NOTARIZE_APP_LOG" "$NOTARIZE_INFO_LOG"
-	}
-	trap finish EXIT
+	ditto -c -k --sequesterRsrc --keepParent "${RELEASE_BUILD}" "${PRE_NOTARIZED_ZIP}" || exit 1
 
 	echo "submitting..."
-	# submit app for notarization
-	if xcrun altool --notarize-app --primary-bundle-id "$BUNDLE_ID" --asc-provider "$ASC_PROVIDER" --username "$ASC_USERNAME" --password "$ASC_PASSWORD" -f "$PRE_NOTARIZED_ZIP" > "$NOTARIZE_APP_LOG" 2>&1; then
-		cat "$NOTARIZE_APP_LOG"
-		RequestUUID=$(awk -F ' = ' '/RequestUUID/ {print $2}' "$NOTARIZE_APP_LOG")
+	xcrun notarytool submit "${PRE_NOTARIZED_ZIP}" \
+		--apple-id "${ASC_USERNAME}" \
+		--password "${ASC_PASSWORD}" \
+		--team-id "${ASC_TEAM_ID}" \
+		--wait || exit 1
 
-		# check status periodically
-		while sleep 60 && date; do
-			# check notarization status
-			if xcrun altool --notarization-info "$RequestUUID" --asc-provider "$ASC_PROVIDER" --username "$ASC_USERNAME" --password "$ASC_PASSWORD" > "$NOTARIZE_INFO_LOG" 2>&1; then
-				cat "$NOTARIZE_INFO_LOG"
-
-				# once notarization is complete, run stapler and exit
-				if ! grep -q "Status: in progress" "$NOTARIZE_INFO_LOG"; then
-					xcrun stapler staple "$RELEASE_BUILD"
-					break
-				fi
-			else
-				cat "$NOTARIZE_INFO_LOG" 1>&2
-				exit 1
-			fi
-		done
-	else
-		cat "$NOTARIZE_APP_LOG" 1>&2
-		exit 1
-	fi
+	xcrun stapler staple "${RELEASE_BUILD}" || exit 1
 
 	echo "notarized"
 	echo "zipping notarized..."
 
-	ditto -c -k --sequesterRsrc --keepParent ${RELEASE_BUILD} ${POST_NOTARIZED_ZIP}
+	ditto -c -k --sequesterRsrc --keepParent "${RELEASE_BUILD}" "${POST_NOTARIZED_ZIP}" || exit 1
 
 	echo "done. ${POST_NOTARIZED_ZIP} contains notarized ${RELEASE_BUILD} build."
 fi
