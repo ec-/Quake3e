@@ -3986,7 +3986,16 @@ void Com_Init( char *commandLine ) {
 	Cvar_CheckRange( com_developer, NULL, NULL, CV_INTEGER );
 
 	Com_StartupVariable( "vm_rtChecks" );
-	vm_rtChecks = Cvar_Get( "vm_rtChecks", "15", CVAR_INIT | CVAR_PROTECTED );
+	// NOTE: the data read/write range check (bit 8) is OFF by default.
+	// The original q3lcc VM interpreter (and ioST/ET) silently WRAP out-of-range
+	// data addresses with & dataMask instead of trapping.  Some legacy qvms
+	// (e.g. Star Trek: Voyager - Elite Force's qagame.qvm) rely on this wrapping
+	// and read addresses above the data segment (e.g. -1.0f used as a pointer).
+	// With bit 8 ON the compiled-vm JIT traps those reads ("program tried to read
+	// out of data segment"); with it OFF the JIT masks them like the interpreter.
+	// Well-formed qvms behave identically either way (masking is a no-op when the
+	// address is already in range).  Set vm_rtChecks 15 to re-enable the trap.
+	vm_rtChecks = Cvar_Get( "vm_rtChecks", "7", CVAR_INIT | CVAR_PROTECTED );
 	Cvar_CheckRange( vm_rtChecks, "0", "15", CV_INTEGER );
 	Cvar_SetDescription( vm_rtChecks,
 		"Runtime checks in compiled vm code, bitmask:\n 1 - program stack overflow\n" \
