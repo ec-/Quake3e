@@ -264,8 +264,44 @@ typedef enum {
 	SND_MODE_DIRECT
 } smode_t;
 
+
+/*
++=================
++valid_device
++
++Takes the names that "aplay -L" lists, those with a card and device number and those of
++the user's own configuration. Refuses quotes, braces, slashes, spaces and the like, and
++the plugins that are given a file ("file", "tee") or a socket ("shm"), also inside a name.
++=================
++*/
+static qboolean valid_device( const char *name )
+{
+	static const char *refused[] = { "file", "tee", "shm" };
+	const char *s;
+	int i, len;
+
+	for ( s = name; ; s += len + 1 )
+	{
+		len = strspn( s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" );
+
+		for ( i = 0; i < ARRAY_LEN( refused ); i++ )
+		{
+			if ( len == (int)strlen( refused[i] ) && !Q_stricmpn( s, refused[i], len ) )
+				return qfalse;
+		}
+
+		if ( s[len] == '\0' )
+			return qtrue;
+
+		if ( !strchr( ":,=.", s[len] ) )
+			return qfalse;
+	}
+}
+
+
 static qboolean setup_ALSA( smode_t mode )
 {
+	const char *device;
 	snd_async_handler_t *ahandler;
 	snd_pcm_hw_params_t *hwparams;
 	snd_pcm_sw_params_t *swparams;
@@ -337,7 +373,14 @@ static qboolean setup_ALSA( smode_t mode )
 	}
 #endif
 
-	err = _snd_pcm_open( &handle, s_device->string, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK );
+	device = s_device->string;
+	if ( !valid_device( device ) )
+	{
+		Com_Printf( S_COLOR_YELLOW "WARNING: s_device '%s' is not a plain device name, using 'default'\n", device );
+		device = "default";
+	}
+
+	err = _snd_pcm_open( &handle, device, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK );
 	if ( err < 0 )
 	{
 		Com_Printf( "Playback device open error: %s\n", _snd_strerror( err ) );

@@ -252,6 +252,8 @@ const char *VM_CheckInstructions( instruction_t *buf, int instructionCount,
 
 void VM_ReplaceInstructions( vm_t *vm, instruction_t *buf );
 
+qboolean VM_JUsed( const instruction_t *base, int count );
+
 #define JUMP	(1<<0)
 #define FPU		(1<<1)
 

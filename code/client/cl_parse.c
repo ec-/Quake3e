@@ -435,6 +435,11 @@ void CL_SystemInfoChanged( qboolean onlyGame ) {
 			continue; // already processed
 		}
 
+		// a server may not set these, their value is run as commands
+		if ( !Q_stricmpn( key, "cl_mapConfig_", 13 ) ) {
+			continue;
+		}
+
 		if ( ( cvar_flags = Cvar_Flags( key ) ) == CVAR_NONEXISTENT )
 			Cvar_Get( key, value, CVAR_SERVER_CREATED | CVAR_ROM );
 		else

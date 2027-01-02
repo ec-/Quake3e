@@ -20,6 +20,9 @@ on:
 
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   windows-msys:
     name: ${{ matrix.btype }} Windows-${{ matrix.cc }} ${{ matrix.arch }}
@@ -385,6 +388,11 @@ jobs:
   create-testing:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     needs: [windows-msys32, windows-msvc, ubuntu-x86, ubuntu-arm64, macos-x86]
+
+    permissions:
+      contents: write
+      pull-requests: read # the release action looks up the pull requests of each commit
+
     runs-on: ubuntu-latest
     steps:
       - name: Download Artifacts
@@ -418,6 +426,10 @@ jobs:
   update-release:
     if: ${{ github.event_name == 'release' }}
     needs: [windows-msys32, windows-msvc, ubuntu-x86, ubuntu-arm, macos-x86]
+
+    permissions:
+      contents: write
+
     runs-on: ubuntu-latest
 
     strategy:

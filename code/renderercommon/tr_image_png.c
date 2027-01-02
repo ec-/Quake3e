@@ -2160,10 +2160,10 @@ void R_LoadPNG(const char *name, byte **pic, int *width, int *height)
 		}
 
 		/*
-		 *  Check if Length is divisible by 3
+		 *  Check if Length is divisible by 3 and is 1 to 256 colours
 		 */
 
-		if(ChunkHeaderLength % 3)
+		if(ChunkHeaderLength == 0 || ChunkHeaderLength > 256 * 3 || ChunkHeaderLength % 3)
 		{
 			CloseBufferedFile(ThePNG);
 

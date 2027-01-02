@@ -940,7 +940,7 @@ static void mov_sx_imm32( uint32_t reg, uint32_t imm32 )
 static void mov_rx_local( uint32_t reg, const uint32_t addr )
 {
 	if ( (int16_t)addr == addr ) {
-		emit( PPC_ADDI( reg, rPSTACK, addr) );
+		emit( PPC_ADDI( reg, rPSTACK, addr ) );
 	} else {
 		if ( find_rx_const( addr ) ) {
 			uint32_t rx = alloc_rx_const( R6, addr );	// R6 = const addr
@@ -1223,6 +1223,7 @@ static void emit_CheckProc( vm_t *vm, instruction_t *ins )
 
 static void emitCallFunc( vm_t *vm )
 {
+	uint32_t rx;
 	int i;
 
 	init_opstack();
@@ -1234,13 +1235,22 @@ funcOffset[ FUNC_CALL ] = compiledOfs;
 	emit( PPC_CMPWI( 0, R3, 0 ) );
 	emit( PPC_BLT( funcOffset[ FUNC_SYSC ] - compiledOfs ) );
 
+	mask_rx( R3 );
+	mask_rx( R5 );
+	rx = alloc_rx_const( R4, vm->instructionCount );
+	emit( PPC_ADD( R5, R3, rx ) ); // R5 = R3 + instructionCount
+	unmask_rx( rx );
+
 	// check if R3 >= instructionCount
 	emit_CheckJump( vm, R3, -1, 0 );
 
-	// local function call: branch to instructionPointers[R3]
-	// R11 = R3 << 3 (intptr_t is 8 bytes on ppc64)
-	emit( PPC_RLWINM( R11, R3, 3, 0, 28 ) );  // R11 = R3 << 3, clearing upper bits
-	emit( PPC_LDX( R11, rINSPOINTERS, R11 ) ); // R11 = instructionPointers[R3]
+	unmask_rx( R3 );
+	unmask_rx( R5 );
+
+	// local function call: branch to instructionPointers[R5]
+	// R11 = R5 << 3 (intptr_t is 8 bytes on ppc64)
+	emit( PPC_RLWINM( R11, R5, 3, 0, 28 ) );   // R11 = R5 << 3, clearing upper bits
+	emit( PPC_LDX( R11, rINSPOINTERS, R11 ) ); // R11 = instructionPointers[R11]
 	emit( PPC_MTCTR( R11 ) );
 	emit( PPC_BCTR() );
 
@@ -1703,6 +1713,7 @@ static qboolean ConstOptimize( vm_t* vm, instruction_t* ci, instruction_t* ni )
 
 qboolean VM_Compile( vm_t *vm, vmHeader_t *header )
 {
+	intptr_t *functionPointers;
 	const char *errMsg;
 	instruction_t *ci;
 	uint32_t rx[4];
@@ -1727,7 +1738,8 @@ qboolean VM_Compile( vm_t *vm, vmHeader_t *header )
 	}
 
 	if ( !vm->instructionPointers ) {
-		vm->instructionPointers = Hunk_Alloc( header->instructionCount * sizeof(vm->instructionPointers[0]), h_current );
+		// allocate 2x for functionPointers
+		vm->instructionPointers = Hunk_Alloc( ( header->instructionCount * 2 ) * sizeof( vm->instructionPointers[0] ), h_current );
 	}
 
 	VM_ReplaceInstructions( vm, inst );
@@ -2144,7 +2156,7 @@ __recompile:
 #ifdef FPU_OPTIMIZE
 				if ( ci->fpu && ci->op == OP_LOAD4 ) {
 					// fpu-optimized path
-					if ( addr_on_top( &var, rDATABASE, rPROCBASE ) ) {
+					if ( addr_on_top( &var, rDATABASE, rPROCBASE ) && ci->safe ) {
 						// address specified by CONST/LOCAL
 						discard_top();
 						var.size = 4;
@@ -2178,7 +2190,7 @@ __recompile:
 					break;
 				}
 #endif // FPU_OPTIMIZE
-				if ( addr_on_top( &var, rDATABASE, rPROCBASE ) ) {
+				if ( addr_on_top( &var, rDATABASE, rPROCBASE ) && ci->safe ) {
 					// address specified by CONST/LOCAL thus no validation needed
 					reg_t *reg;
 					discard_top();
@@ -2263,7 +2275,7 @@ __recompile:
 				if ( scalar_on_top() && ci->op == OP_STORE4 ) {
 					// fpu-optimized path
 					sx[0] = load_sx_opstack( F0 | RCONST ); dec_opstack();	// F0 = *opStack; opStack -= 4
-					if ( addr_on_top( &var, rDATABASE, rPROCBASE ) ) {
+					if ( addr_on_top( &var, rDATABASE, rPROCBASE ) && ci->safe ) {
 						// address specified by CONST/LOCAL
 						discard_top(); dec_opstack();
 						var.size = 4;
@@ -2292,7 +2304,7 @@ __recompile:
 				}
 #endif // FPU_OPTIMIZE
 				rx[0] = load_rx_opstack( R3 | RCONST ); dec_opstack(); // R3 = *opStack; opStack -= 4
-				if ( addr_on_top( &var, rDATABASE, rPROCBASE ) ) {
+				if ( addr_on_top( &var, rDATABASE, rPROCBASE ) && ci->safe ) {
 					// address specified by CONST/LOCAL
 					discard_top(); dec_opstack();
 					if ( var.addr == (int16_t)var.addr ) {
@@ -2595,11 +2607,21 @@ __recompile:
 
 	// Offset all instruction pointers for the final code location
 	for ( i = 0; i < header->instructionCount; i++ ) {
-		if ( !inst[i].jused ) {
+		if ( !inst[ i ].jused ) {
 			vm->instructionPointers[ i ] = (intptr_t)BadJump;
 			continue;
 		}
 		vm->instructionPointers[ i ] += (intptr_t)vm->codeBase.ptr;
+	}
+
+	// build dedicated table for indirect function calls
+	functionPointers = vm->instructionPointers + header->instructionCount;
+	for ( i = 0; i < header->instructionCount; i++ ) {
+		if ( inst[ i ].op != OP_ENTER ) {
+			functionPointers[ i ] = (intptr_t)BadJump;
+			continue;
+		}
+		functionPointers[ i ] = vm->instructionPointers[ i ];
 	}
 
 	VM_FreeBuffers();

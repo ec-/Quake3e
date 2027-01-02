@@ -1161,7 +1161,9 @@ static void emit_CheckProc( vm_t *vm, instruction_t *ins )
 
 static void emitCallFunc( vm_t *vm )
 {
+	uint32_t rx;
 	int i;
+
 	init_opstack(); // to avoid any side-effects on emit_CheckJump()
 
 funcOffset[ FUNC_CALL ] = compiledOfs; // to jump from OP_CALL
@@ -1169,13 +1171,19 @@ funcOffset[ FUNC_CALL ] = compiledOfs; // to jump from OP_CALL
 	emit(CMP32i(R0, 0)); // check if syscall
 	emit(Bcond(LT, funcOffset[ FUNC_SYSC ] - compiledOfs));
 
-	// check if R0 >= header->instructionCount
 	mask_rx( R0 );
+	mask_rx( R2 );
+	rx = alloc_rx_const( R1, vm->instructionCount );
+	emit( ADD32( R2, R0, rx ) ); // R2 = R0 + instructionCount
+	unmask_rx( rx );
+
+	// check if R0 >= vm->instructionCount
 	emit_CheckJump( vm, R0, -1, 0 );
 	unmask_rx( R0 );
+	unmask_rx( R2 );
 
 	// local function call
-	emit(LDR64_8(R16, rINSPOINTERS, R0)); // r16 = instructionPointers[ r0 ]
+	emit(LDR64_8(R16, rINSPOINTERS, R2)); // r16 = instructionPointers[ r2 ]
 	emit(BR(R16));
 	emit(BRK(0));
 
@@ -1555,6 +1563,7 @@ static void emitFuncBranches( vm_t *vm )
 
 qboolean VM_Compile( vm_t *vm, vmHeader_t *header )
 {
+	intptr_t *functionPointers;
 	instruction_t *ci;
 	const char *errMsg;
 	uint32_t *litBase;
@@ -1584,7 +1593,8 @@ qboolean VM_Compile( vm_t *vm, vmHeader_t *header )
 	}
 
 	if ( !vm->instructionPointers ) {
-		vm->instructionPointers = Hunk_Alloc( header->instructionCount * sizeof(vm->instructionPointers[0]), h_current );
+		// allocate 2x for functionPointers
+		vm->instructionPointers = Hunk_Alloc( ( header->instructionCount * 2 ) * sizeof( vm->instructionPointers[0] ), h_current );
 	}
 
 	VM_ReplaceInstructions( vm, inst );
@@ -1862,7 +1872,7 @@ __recompile:
 #ifdef FPU_OPTIMIZE
 				if ( ci->fpu && ci->op == OP_LOAD4 ) {
 					// fpu path
-					if ( addr_on_top( &var, rDATABASE, rPROCBASE ) ) {
+					if ( addr_on_top( &var, rDATABASE, rPROCBASE ) && ci->safe ) {
 						// address specified by CONST/LOCAL
 						discard_top();
 						var.size = 4;
@@ -1892,7 +1902,7 @@ __recompile:
 					break;
 				}
 #endif // FPU_OPTIMIZE
-				if ( addr_on_top( &var, rDATABASE, rPROCBASE ) ) {
+				if ( addr_on_top( &var, rDATABASE, rPROCBASE ) && ci->safe ) {
 					// address specified by CONST/LOCAL
 					opcode_t sign_extend;
 					int scale;
@@ -1942,7 +1952,7 @@ __recompile:
 						rx[0] = alloc_rx( R0 );					// allocate new register
 						if ( can_encode_imm12( var.addr, scale ) ) {
 							// short encoding
-							if ( ( ci + 1 )->op == sign_extend && sign_extend != OP_UNDEF ) {
+							if ( ( ci + 1 )->op == sign_extend && sign_extend != OP_UNDEF && !(ci + 1)->jused ) {
 								// merge with following sign-extension instruction
 								switch ( ci->op ) {
 									case OP_LOAD1: emit( LDRSB32i( rx[0], var.base, var.addr ) ); set_rx_ext( rx[0], S_EXT8 ); break;
@@ -1964,7 +1974,7 @@ __recompile:
 								case OP_LOAD2: var.size = 2; break; // r0 = (unsigned short)var.base[r2]
 								default:       var.size = 4; break; // r0 = (unsigned word)var.base[r2]
 							}
-							if ( ( ci + 1 )->op == sign_extend && sign_extend != OP_UNDEF ) {
+							if ( ( ci + 1 )->op == sign_extend && sign_extend != OP_UNDEF && !( ci + 1 )->jused ) {
 								// merge with following sign-extension instruction
 								switch ( ci->op ) {
 									case OP_LOAD1: emit( LDRSB32( rx[0], var.base, rx[1] ) ); set_rx_ext( rx[0], S_EXT8 ); break; // r0 = (signed char)var.base[r2]
@@ -1997,7 +2007,7 @@ __recompile:
 					}
 
 					emit_CheckReg( vm, rx[1], FUNC_BADR );
-					if ( ( ci + 1 )->op == sign_extend && sign_extend != OP_UNDEF ) {
+					if ( ( ci + 1 )->op == sign_extend && sign_extend != OP_UNDEF &&  !( ci + 1 )->jused ) {
 						// merge with following sign-extension instruction
 						switch ( ci->op ) {
 							case OP_LOAD1: emit( LDRSB32( rx[0], rDATABASE, rx[1] ) ); set_rx_ext( rx[0], S_EXT8 ); break; // target = (signed char)dataBase[address]
@@ -2023,7 +2033,7 @@ __recompile:
 			case OP_STORE4:
 				if ( scalar_on_top() && ci->op == OP_STORE4 ) {
 					sx[0] = load_sx_opstack( S0 | RCONST ); dec_opstack(); // s0 = *opstack; opstack -= 4
-					if ( addr_on_top( &var, rDATABASE, rPROCBASE ) ) {
+					if ( addr_on_top( &var, rDATABASE, rPROCBASE ) && ci->safe ) {
 						// address specified by CONST/LOCAL
 						discard_top(); dec_opstack();
 						var.size = 4;
@@ -2048,7 +2058,7 @@ __recompile:
 				} else {
 					// integer path
 					rx[0] = load_rx_opstack( R0 | RCONST ); dec_opstack(); // r0 = *opstack; opstack -= 4
-					if ( addr_on_top( &var, rDATABASE, rPROCBASE ) ) {
+					if ( addr_on_top( &var, rDATABASE, rPROCBASE ) && ci->safe ) {
 						// address specified by CONST/LOCAL
 						int scale;
 						discard_top(); dec_opstack();
@@ -2322,11 +2332,21 @@ __recompile:
 
 	// offset all the instruction pointers for the new location
 	for ( i = 0; i < header->instructionCount; i++ ) {
-		if ( !inst[i].jused ) {
+		if ( !inst[ i ].jused ) {
 			vm->instructionPointers[ i ] = (intptr_t)BadJump;
 			continue;
 		}
 		vm->instructionPointers[ i ] += (intptr_t)vm->codeBase.ptr;
+	}
+
+	// build dedicated table for indirect function calls
+	functionPointers = vm->instructionPointers + header->instructionCount;
+	for ( i = 0; i < header->instructionCount; i++ ) {
+		if ( inst[ i ].op != OP_ENTER ) {
+			functionPointers[ i ] = (intptr_t)BadJump;
+			continue;
+		}
+		functionPointers[ i ] = vm->instructionPointers[ i ];
 	}
 
 	VM_FreeBuffers();

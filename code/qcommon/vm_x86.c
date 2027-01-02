@@ -211,6 +211,7 @@ static	byte     *code;
 static	int      compiledOfs;
 static	int      *instructionOffsets;
 static	intptr_t *instructionPointers;
+static	intptr_t *functionPointers;
 
 static  instruction_t *inst = NULL;
 
@@ -984,9 +985,9 @@ static void emit_store1_index( uint32_t reg, uint32_t base, uint32_t index )
 	emit_op_reg_index_offset( 0xFF, 0x4, index, sizeof( void * ), offset );
 }
 
-void emit_call_index( uint32_t base, uint32_t index )
+void emit_call_index( uint32_t base, uint32_t index, int32_t offset )
 {
-	emit_op_reg_base_index( 0, 0xFF, 0x2, base, index, sizeof( void* ), 0 );
+	emit_op_reg_base_index( 0, 0xFF, 0x2, base, index, sizeof( void* ), offset );
 }
 
 /*static*/ void emit_call_index_offset( int32_t offset, uint32_t index )
@@ -2289,9 +2290,9 @@ static void EmitCallFunc( vm_t *vm )
 
 	// calling another vm function
 #if idx64
-	emit_call_index( R_INSPOINTERS, R_EAX ); // call qword ptr [instructionPointers+rax*8]
+	emit_call_index( R_INSPOINTERS, R_EAX, vm->instructionCount * sizeof( void * ) ); // call qword ptr [instructionPointers + rax*8 + offset]
 #else
-	emit_call_index_offset( (intptr_t)instructionPointers, R_EAX ); // call dword ptr [vm->instructionPointers + eax*8]
+	emit_call_index_offset( (intptr_t)functionPointers, R_EAX ); // call dword ptr [functionPointers + eax*4]
 #endif
 
 	emit_ret();	// ret
@@ -2727,7 +2728,7 @@ static qboolean ConstOptimize( vm_t *vm, instruction_t *ci, instruction_t *ni )
 				// "xor eax, eax" + non-const path is shorter
 				return qfalse;
 			}
-			if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) ) {
+			if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) && ni->safe ) {
 				// address is a global/local variable
 				if ( VarIsReferenced( &var, ni + 1, OP_LOAD4 ) ) {
 					// it will be referenced/loaded afterwards
@@ -2752,7 +2753,7 @@ static qboolean ConstOptimize( vm_t *vm, instruction_t *ci, instruction_t *ni )
 		}
 
 		case OP_STORE2:	{
-			if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) ) {
+			if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) && ni->safe ) {
 				if ( VarIsReferenced( &var, ni + 1, OP_LOAD2 ) || find_rx_const_mask( ci->value, 0xFFFF ) ) {
 					return qfalse; // store value in a register
 				}
@@ -2773,7 +2774,7 @@ static qboolean ConstOptimize( vm_t *vm, instruction_t *ci, instruction_t *ni )
 		}
 
 		case OP_STORE1: {
-			if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) ) {
+			if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) && ni->safe ) {
 				if ( VarIsReferenced( &var, ni + 1, OP_LOAD1 ) || find_rx_const_mask( ci->value, 0xFF ) ) {
 					return qfalse; // store value in a register
 				}
@@ -2825,7 +2826,7 @@ static qboolean ConstOptimize( vm_t *vm, instruction_t *ci, instruction_t *ni )
 
 		case OP_BAND: {
 			int rx = load_rx_opstack( R_EAX );			// eax = *opstack
-			if ( !(ni+1)->jused && (ni+1)->op == OP_CONST && (ni+1)->value == 0 && ops[(ni+2)->op].flags & JUMP ) {
+			if ( (ni+1)->op == OP_CONST && (ni+1)->value == 0 && ops[(ni+2)->op].flags & JUMP && !VM_JUsed( ni + 1, 2) ) {
 				if ( (ni+2)->op == OP_EQ || (ni+2)->op == OP_NE ) {
 					dec_opstack();
 					emit_test_rx_imm32( rx, ci->value );// test eax, mask
@@ -3467,6 +3468,7 @@ qboolean VM_Compile( vm_t *vm, vmHeader_t *header ) {
 
 	code = NULL; // we will allocate memory later, after last defined pass
 	instructionPointers = NULL;
+	functionPointers = NULL;
 
 	if ( vm->forceDataMask || ( vm_rtChecks->integer & VM_RTCHECK_DATA ) == 0 ) {
 		forceDataMask = qtrue;
@@ -3855,7 +3857,7 @@ __compile:
 #ifdef FPU_OPTIMIZE
 				if ( ci->op == OP_LOAD4 && ci->fpu ) {
 					if ( HasSSEFP() ) {
-						if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) ) {
+						if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) && ci->safe ) {
 							// address specified by CONST/LOCAL
 							discard_top();
 							var.size = 4;
@@ -3879,7 +3881,7 @@ __compile:
 						store_sx_opstack( sx[0] );							// *opstack = xmm0
 					} else {
 #ifdef USE_X87
-						if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) ) {
+						if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) && ci->safe ) {
 							// address specified by CONST/LOCAL
 							discard_top();
 							emit_fld_offset( var.base, var.addr );	// fld dword ptr [base + offset]
@@ -3906,7 +3908,7 @@ __compile:
 				}
 
 				// integer path
-				if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) ) {
+				if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) && ci->safe ) {
 					// address specified by CONST/LOCAL
 					discard_top();
 #ifdef USE_X87
@@ -3966,7 +3968,7 @@ __compile:
 							break;
 						}
 						rx[0] = alloc_rx( R_EAX );			// allocate new register, wipe its metadata
-						if ( (ci+1)->op == sign_extend && sign_extend != OP_UNDEF ) {
+						if ( (ci+1)->op == sign_extend && sign_extend != OP_UNDEF && !(ci+1)->jused ) {
 							// merge with following sign-extension instruction
 							switch ( ci->op ) {
 								case OP_LOAD1: emit_load1_sex( rx[0], var.base, var.addr );	var.size = 1; set_rx_ext( rx[0], S_EXT8 ); break; // eax = (signed byte)var.base[var.addr]
@@ -4005,7 +4007,7 @@ __compile:
 					}
 
 					emit_CheckReg( vm, rx[1], FUNC_DATR );			// check address bounds
-					if ( (ci+1)->op == sign_extend && sign_extend != OP_UNDEF ) {
+					if ( (ci+1)->op == sign_extend && sign_extend != OP_UNDEF && !(ci+1)->jused ) {
 						// merge with following sign-extension instruction
 						switch ( ci->op ) {
 							case OP_LOAD1: emit_load1_sex_index( rx[0], R_DATABASE, rx[1] ); set_rx_ext( rx[0], S_EXT8 ); break; // target = (signed byte)[dataBase + address]
@@ -4034,7 +4036,7 @@ __compile:
 					if ( HasSSEFP() ) {
 						// scalar SSE
 						sx[0] = load_sx_opstack( R_XMM0 | RCONST );	dec_opstack();	// xmm0 = *opstack; opstack -= 4
-						if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) ) {
+						if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) && ci->safe ) {
 							// address specified by CONST/LOCAL
 							discard_top(); dec_opstack();
 							emit_store_sx( sx[0], var.base, var.addr );				// baseReg[n] = xmm0
@@ -4055,7 +4057,7 @@ __compile:
 #ifdef USE_X87
 						// legacy x87
 						discard_top(); dec_opstack();
-						if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) ) {
+						if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) && ci->safe ) {
 							// address specified by CONST/LOCAL
 							discard_top(); dec_opstack();
 							emit_fstp_offset( var.base, var.addr );					// fstp [base + offset]
@@ -4077,7 +4079,7 @@ __compile:
 				} else {
 					// integer path
 					rx[0] = load_rx_opstack( R_EAX | RCONST );	dec_opstack();		// eax = *opstack; opstack -= 4
-					if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) ) {
+					if ( addr_on_top( &var, R_DATABASE, R_PROCBASE ) && ci->safe ) {
 						// address specified by CONST/LOCAL
 						discard_top(); dec_opstack();
 						switch ( ci->op ) {
@@ -4165,7 +4167,7 @@ __compile:
 				rx[1] = load_rx_opstack( R_ECX ); // opstack-=4; ecx = *opstack
 #ifdef CONST_OPTIMIZE
 				// optimize OP_ADD + OP_CONST + OP_ADD
-				if ( !(ci+1)->jused && (ci+1)->op == OP_CONST && (ci+2)->op == OP_ADD ) {
+				if ( (ci+1)->op == OP_CONST && (ci+2)->op == OP_ADD && !VM_JUsed( ci+1, 2 ) ) {
 					emit_lea_base_index_offset( rx[1], rx[1], rx[0], (ci+1)->value ); // lea ecx, [ecx + eax + const]
 					ip += 2; // OP_CONST + OP_ADD
 				} else
@@ -4449,11 +4451,12 @@ __compile:
 
 	if ( code == NULL ) {
 #ifdef USE_LITERAL_POOL
-		code = (byte*)VM_Alloc_Compiled( vm, PAD( compiledOfs, 8 ) + PAD( numLiterals * 4, 8 ), n );
+		code = (byte*)VM_Alloc_Compiled( vm, PAD( compiledOfs, 8 ) + PAD( numLiterals * 4, 8 ), n * 2 );
 		if ( code == NULL ) {
 			return qfalse;
 		}
 		instructionPointers = (intptr_t*)(byte*)(code + PAD( compiledOfs, 8 ) + PAD( numLiterals * 4, 8 ));
+		functionPointers = instructionPointers + header->instructionCount;
 		if ( numLiterals != 0 ) {
 			uint32_t* litPtr = (uint32_t*)(code + PAD( compiledOfs, 8 ));
 			for ( i = 0; i < numLiterals; i++ ) {
@@ -4466,11 +4469,12 @@ __compile:
 		litBase = (intptr_t)(code + PAD( compiledOfs, 8 )); // absolute
 #endif
 #else // !USE_LITERAL_POOL
-		code = (byte*)VM_Alloc_Compiled( vm, PAD( compiledOfs, 8 ), n );
+		code = (byte*)VM_Alloc_Compiled( vm, PAD( compiledOfs, 8 ), n * 2 );
 		if ( code == NULL ) {
 			return qfalse;
 		}
 		instructionPointers = (intptr_t*)(byte*)(code + PAD( compiledOfs, 8 ));
+		functionPointers = instructionPointers + header->instructionCount;
 #endif
 		//vm->instructionPointers = instructionPointers; // for debug purposes?
 		pass = NUM_PASSES-1; // repeat last pass
@@ -4488,6 +4492,15 @@ __compile:
 			continue;
 		}
 		instructionPointers[ i ] = (intptr_t)vm->codeBase.ptr + instructionOffsets[ i ];
+	}
+
+	// build dedicated table for indirect function calls
+	for ( i = 0; i < header->instructionCount; i++ ) {
+		if ( inst[i].op != OP_ENTER ) {
+			functionPointers[ i ] = (intptr_t)badJumpPtr;
+			continue;
+		}
+		functionPointers[ i ] = instructionPointers[ i ];
 	}
 
 	VM_FreeBuffers();

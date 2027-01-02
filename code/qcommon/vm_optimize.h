@@ -1350,6 +1350,7 @@ static uint32_t load_rx_opstack( uint32_t pref )
 		if ( ( pref & FORCED ) == 0 ) {
 			mask_rx( it->value );
 			it->type = TYPE_RAW;
+			it->safe_arg = 0; // TODO: implement register state tracking instead of item state tracking?
 			return finish_rx( pref, it->value ); // return current register
 		}
 #endif
@@ -1357,6 +1358,7 @@ static uint32_t load_rx_opstack( uint32_t pref )
 		if ( it->value == reg ) {
 			mask_rx( it->value );
 			it->type = TYPE_RAW;
+			it->safe_arg = 0;
 			return finish_rx( pref, reg );
 		} else {
 			// allocate target register
@@ -1366,6 +1368,7 @@ static uint32_t load_rx_opstack( uint32_t pref )
 			mov_rx( reg, it->value );
 
 			it->type = TYPE_RAW;
+			it->safe_arg = 0;
 			return reg;
 		}
 	} // it->type == TYPE_RX
@@ -1378,6 +1381,7 @@ static uint32_t load_rx_opstack( uint32_t pref )
 		mov_rx_sx( reg, it->value );
 
 		it->type = TYPE_RAW;
+		it->safe_arg = 0;
 		return reg;
 	}
 
@@ -1410,6 +1414,7 @@ static uint32_t load_rx_opstack( uint32_t pref )
 	reg = alloc_rx( pref );
 	load4_rx( reg, opsv * sizeof( int32_t ) );
 	it->type = TYPE_RAW;
+	it->safe_arg = 0;
 	return reg;
 }
 
@@ -1466,6 +1471,7 @@ static uint32_t load_sx_opstack( uint32_t pref )
 		if ( ( pref & FORCED ) == 0 ) {
 			mask_sx( it->value );
 			it->type = TYPE_RAW;
+			it->safe_arg = 0;
 			return finish_sx( pref, it->value );
 		}
 #endif
@@ -1473,6 +1479,7 @@ static uint32_t load_sx_opstack( uint32_t pref )
 		if ( it->value == reg ) {
 			mask_sx( it->value );
 			it->type = TYPE_RAW;
+			it->safe_arg = 0;
 			return finish_sx( pref, reg );
 		} else {
 			// allocate target register
@@ -1480,6 +1487,7 @@ static uint32_t load_sx_opstack( uint32_t pref )
 			// copy source to target
 			mov_sx( reg, it->value );
 			it->type = TYPE_RAW;
+			it->safe_arg = 0;
 			return reg;
 		}
 	}
@@ -1497,6 +1505,7 @@ static uint32_t load_sx_opstack( uint32_t pref )
 			mov_sx_rx( reg, it->value );
 		}
 		it->type = TYPE_RAW;
+		it->safe_arg = 0;
 		return reg;
 	}
 
@@ -1509,6 +1518,7 @@ static uint32_t load_sx_opstack( uint32_t pref )
 		// move constant to scalar register
 		reg = alloc_sx_const( pref, it->value );
 		it->type = TYPE_RAW;
+		it->safe_arg = 0;
 		return finish_sx( pref, reg );
 	}
 
@@ -1517,6 +1527,7 @@ static uint32_t load_sx_opstack( uint32_t pref )
 		reg = alloc_sx( pref );
 		mov_sx_local( reg, it->value );
 		it->type = TYPE_RAW;
+		it->safe_arg = 0;
 		return reg;
 	}
 
@@ -1524,6 +1535,7 @@ static uint32_t load_sx_opstack( uint32_t pref )
 	reg = alloc_sx( pref );
 	load4_sx( reg, opsv * sizeof( int32_t ) );
 	it->type = TYPE_RAW;
+	it->safe_arg = 0;
 	return reg;
 }
 
@@ -1545,6 +1557,7 @@ static void load_st_opstack( void )
 	// st register on the stack
 	if ( it->type == TYPE_ST ) {
 		it->type = TYPE_RAW;
+		it->safe_arg = 0;
 		return;
 	}
 
@@ -1560,12 +1573,14 @@ static void load_st_opstack( void )
 		}
 		load4_st( it->offset );
 		it->type = TYPE_RAW;
+		it->safe_arg = 0;
 		return;
 	}
 
 	if ( it->type == TYPE_CONST ) {
 		mov_st_imm32( it->value );
 		it->type = TYPE_RAW;
+		it->safe_arg = 0;
 		return;
 	}
 
@@ -1573,12 +1588,14 @@ static void load_st_opstack( void )
 		// bogus case: local address casted to float
 		mov_st_local( it->value );
 		it->type = TYPE_RAW;
+		it->safe_arg = 0;
 		return;
 	}
 
 	// default raw type, explicit load from opStack[opstack]
 	load4_st( opstack * sizeof( int32_t ) );
 	it->type = TYPE_RAW;
+	it->safe_arg = 0;
 	return;
 }
 #endif // USE_X87
