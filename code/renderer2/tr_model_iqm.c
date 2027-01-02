@@ -33,15 +33,12 @@ static float identityMatrix[12] = {
 	0, 0, 1, 0
 };
 
-static qboolean IQM_CheckRange( iqmHeader_t *header, int offset,
-				int count, int size ) {
+static qboolean IQM_CheckRange( iqmHeader_t *header, uint32_t offset,
+				uint32_t count, size_t size ) {
 	// return true if the range specified by offset, count and size
-	// doesn't fit into the file
-	return ( count <= 0 ||
-		 offset <= 0 ||
-		 offset > header->filesize ||
-		 offset + count * size < 0 ||
-		 offset + count * size > header->filesize );
+	// doesn't fit into the file behind the header
+	return count == 0 || offset < sizeof( iqmHeader_t ) ||
+		(uint64_t)offset + (uint64_t)count * size > header->filesize;
 }
 // "multiply" 3x4 matrices, these are assumed to be the top 3 rows
 // of a 4x4 matrix with the last row = (0 0 0 1)
@@ -864,10 +861,11 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		joint = (iqmJoint_t *)((byte *)header + header->ofs_joints);
 		for( i = 0; i < header->num_joints; i++, joint++ ) {
 			float baseFrame[12], invBaseFrame[12];
+			quat_t rotate;
 
-			QuatNormalize2( joint->rotate, joint->rotate );
+			QuatNormalize2( joint->rotate, rotate );
 
-			JointToMatrix( joint->rotate, joint->scale, joint->translate, baseFrame );
+			JointToMatrix( rotate, joint->scale, joint->translate, baseFrame );
 			Matrix34Invert( baseFrame, invBaseFrame );
 
 			if ( joint->parent >= 0 )
