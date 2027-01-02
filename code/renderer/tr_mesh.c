@@ -396,7 +396,7 @@ void R_AddMD3Surfaces( trRefEntity_t *ent ) {
 		} else {
 			md3Shader = (md3Shader_t *) ( (byte *)surface + surface->ofsShaders );
 			md3Shader += (unsigned)ent->e.skinNum % (unsigned)surface->numShaders;
-			shader = tr.shaders[ md3Shader->shaderIndex ];
+			shader = R_GetShaderByHandle( md3Shader->shaderIndex );
 		}
 
 
