@@ -94,9 +94,14 @@ Copy the resulting binaries from created `build` directory or use command:
 * `brew install molten-vk` or install Vulkan SDK to use MoltenVK library
 * SDL2 is bundled by default (`USE_LOCAL_HEADERS=1`); to use a system framework instead, install SDL2.framework to `/Library/Frameworks` and pass `USE_LOCAL_HEADERS=0`
 
-Build with: `make` (binaries only) or `make app` (creates `build/release-darwin-<arch>/quake3e.app`)
+Build with:
+* `make` - binaries and modular OpenGL/Vulkan renderers only
+* `make app` - single-architecture `build/release-darwin-<arch>/quake3e.app`
+* `./make-macosx-ub2.sh` - Universal 2 (`x86_64` + `arm64`) `build/release-darwin-universal2/quake3e.app`
 
-Copy the resulting binaries or `quake3e.app` bundle from the `build` directory to your Quake 3 folder (e.g. launch mods with `open -n quake3e.app --args +set fs_game cpma`)
+Set `MACOSX_DEPLOYMENT_TARGET` (e.g. `10.13` for `x86_64`, `11.0` for `aarch64`) when building binaries intended for older macOS releases.
+
+Copy the resulting binaries or `quake3e.app` bundle from the `build` directory to your Quake 3 folder (e.g. launch mods with `open -n quake3e.app --args +set fs_game cpma`). If macOS Gatekeeper blocks a downloaded un-notarized build, clear its quarantine attribute with `xattr -dr com.apple.quarantine quake3e.app` or allow it under **System Settings > Privacy & Security > Open Anyway**.
 
 ---
 
