@@ -8053,7 +8053,7 @@ qboolean vk_bloom( void )
 		vk_update_mvp( NULL );
 
 		// force depth range and viewport/scissor updates
-		vk.cmd->depth_range = DEPTH_RANGE_COUNT;
+		// vk.cmd->depth_range = DEPTH_RANGE_COUNT;
 
 		// restore clobbered descriptor sets
 		for ( i = 0; i < VK_NUM_BLOOM_PASSES; i++ ) {
@@ -8065,6 +8065,10 @@ qboolean vk_bloom( void )
 			}
 		}
 	}
+
+	// force depth range and viewport/scissor updates
+	vk.cmd->depth_range = DEPTH_RANGE_COUNT;
+	Com_Memset( &vk.cmd->scissor_rect, 0, sizeof( vk.cmd->scissor_rect ) );
 
 	backEnd.doneBloom = qtrue;
 
