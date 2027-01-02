@@ -33,7 +33,7 @@ static qboolean R_LoadMDR(model_t *mod, void *buffer, int filesize, const char *
 R_RegisterMD3
 ====================
 */
-static qhandle_t R_RegisterMD3(const char *name, model_t *mod)
+static qhandle_t R_RegisterMD3(const char *name, model_t *mod, int flags)
 {
 	union {
 		unsigned *u;
@@ -67,7 +67,7 @@ static qhandle_t R_RegisterMD3(const char *name, model_t *mod)
 		else
 			Com_sprintf(namebuf, sizeof(namebuf), "%s.%s", filename, fext);
 
-		size = ri.FS_ReadFile( namebuf, &buf.v );
+		size = ri.FS_ReadFile2( namebuf, &buf.v, flags );
 		if(!buf.u)
 			continue;
 		
@@ -114,7 +114,7 @@ static qhandle_t R_RegisterMD3(const char *name, model_t *mod)
 R_RegisterMDR
 ====================
 */
-static qhandle_t R_RegisterMDR(const char *name, model_t *mod)
+static qhandle_t R_RegisterMDR(const char *name, model_t *mod, int flags)
 {
 	union {
 		unsigned *u;
@@ -124,7 +124,7 @@ static qhandle_t R_RegisterMDR(const char *name, model_t *mod)
 	qboolean loaded = qfalse;
 	int filesize;
 
-	filesize = ri.FS_ReadFile(name, (void **) &buf.v);
+	filesize = ri.FS_ReadFile2(name, (void **) &buf.v, flags);
 	if(!buf.u)
 	{
 		mod->type = MOD_BAD;
@@ -152,7 +152,7 @@ static qhandle_t R_RegisterMDR(const char *name, model_t *mod)
 R_RegisterIQM
 ====================
 */
-static qhandle_t R_RegisterIQM(const char *name, model_t *mod)
+static qhandle_t R_RegisterIQM(const char *name, model_t *mod, int flags)
 {
 	union {
 		unsigned *u;
@@ -161,7 +161,7 @@ static qhandle_t R_RegisterIQM(const char *name, model_t *mod)
 	qboolean loaded = qfalse;
 	int filesize;
 
-	filesize = ri.FS_ReadFile(name, (void **) &buf.v);
+	filesize = ri.FS_ReadFile2(name, (void **) &buf.v, flags);
 	if(!buf.u)
 	{
 		mod->type = MOD_BAD;
@@ -186,7 +186,7 @@ static qhandle_t R_RegisterIQM(const char *name, model_t *mod)
 typedef struct
 {
 	const char *ext;
-	qhandle_t (*ModelLoader)( const char *, model_t * );
+	qhandle_t (*ModelLoader)( const char *, model_t *, int );
 } modelExtToLoaderMap_t;
 
 // Note that the ordering indicates the order of preference used
@@ -251,11 +251,12 @@ asked for again.
 ====================
 */
 qhandle_t RE_RegisterModel( const char *name ) {
+	static const int fsStages[] = { FS_MATCH_PK3s, FS_MATCH_EXTERN };
 	model_t		*mod;
 	qhandle_t	hModel;
 	qboolean	orgNameFailed = qfalse;
 	int			orgLoader = -1;
-	int			i;
+	int			i, stage;
 	char		localName[ MAX_QPATH ];
 	const char	*ext;
 	char		altName[ MAX_QPATH ];
@@ -308,57 +309,57 @@ qhandle_t RE_RegisterModel( const char *name ) {
 
 	if( *ext )
 	{
-		// Look for the correct loader and use it
+		// Look for the correct loader
 		for( i = 0; i < numModelLoaders; i++ )
 		{
 			if( !Q_stricmp( ext, modelLoaders[ i ].ext ) )
 			{
-				// Load
-				hModel = modelLoaders[ i ].ModelLoader( localName, mod );
-				break;
-			}
-		}
-
-		// A loader was found
-		if( i < numModelLoaders )
-		{
-			if( !hModel )
-			{
-				// Loader failed, most likely because the file isn't there;
-				// try again without the extension
-				orgNameFailed = qtrue;
 				orgLoader = i;
 				COM_StripExtension( name, localName, MAX_QPATH );
-			}
-			else
-			{
-				// Something loaded
-				return mod->index;
+				break;
 			}
 		}
 	}
 
-	// Try and find a suitable match using all
-	// the model formats supported
-	for( i = 0; i < numModelLoaders; i++ )
+	hModel = 0;
+
+	// Stage 1: pak-only loads; Stage 2: dir-only loads
+	for( stage = 0; stage < ARRAY_LEN( fsStages ); stage++ )
 	{
-		if (i == orgLoader)
-			continue;
+		const int fsFlags = fsStages[ stage ];
 
-		Com_sprintf( altName, sizeof (altName), "%s.%s", localName, modelLoaders[ i ].ext );
-
-		// Load
-		hModel = modelLoaders[ i ].ModelLoader( altName, mod );
-
-		if( hModel )
+		if( orgLoader != -1 )
 		{
-			if( orgNameFailed )
+			hModel = modelLoaders[ orgLoader ].ModelLoader( name, mod, fsFlags );
+			if( hModel )
 			{
-				ri.Printf( PRINT_DEVELOPER, "WARNING: %s not present, using %s instead\n",
-						name, altName );
+				return mod->index;
 			}
+			orgNameFailed = qtrue;
+		}
 
-			break;
+		// Try and find a suitable match using all
+		// the model formats supported
+		for( i = 0; i < numModelLoaders; i++ )
+		{
+			if (i == orgLoader)
+				continue;
+
+			Com_sprintf( altName, sizeof (altName), "%s.%s", localName, modelLoaders[ i ].ext );
+
+			// Load
+			hModel = modelLoaders[ i ].ModelLoader( altName, mod, fsFlags );
+
+			if( hModel )
+			{
+				if( orgNameFailed )
+				{
+					ri.Printf( PRINT_DEVELOPER, "WARNING: %s not present, using %s instead\n",
+							name, altName );
+				}
+
+				return hModel;
+			}
 		}
 	}
 

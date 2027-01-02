@@ -49,7 +49,7 @@ typedef struct {
 	unsigned char	data[];
 } pcx_t;
 
-void R_LoadPCX ( const char *filename, byte **pic, int *width, int *height)
+void R_LoadPCX ( const char *filename, byte **pic, int *width, int *height, int flags )
 {
 	union {
 		byte *b;
@@ -75,7 +75,7 @@ void R_LoadPCX ( const char *filename, byte **pic, int *width, int *height)
 	//
 	// load the file
 	//
-	len = ri.FS_ReadFile( ( char * ) filename, &raw.v);
+	len = ri.FS_ReadFile2( ( char * ) filename, &raw.v, flags );
 	if (!raw.b || len < 0) {
 		return;
 	}

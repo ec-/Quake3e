@@ -43,7 +43,7 @@ typedef struct
 	unsigned char palette[256][4];
 } BMPHeader_t;
 
-void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
+void R_LoadBMP( const char *name, byte **pic, int *width, int *height, int flags )
 {
 	int		columns, rows;
 	unsigned	numPixels;
@@ -70,7 +70,7 @@ void R_LoadBMP( const char *name, byte **pic, int *width, int *height )
 	//
 	// load the file
 	//
-	length = ri.FS_ReadFile( ( char * ) name, &buffer.v);
+	length = ri.FS_ReadFile2( ( char * ) name, &buffer.v, flags );
 	if (!buffer.b || length < 0) {
 		return;
 	}

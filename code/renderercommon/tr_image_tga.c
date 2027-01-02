@@ -39,7 +39,7 @@ typedef struct _TargaHeader {
 	unsigned char	pixel_size, attributes;
 } TargaHeader;
 
-void R_LoadTGA ( const char *name, byte **pic, int *width, int *height)
+void R_LoadTGA ( const char *name, byte **pic, int *width, int *height, int flags )
 {
 	unsigned	columns, rows, numPixels;
 	byte	*pixbuf;
@@ -64,7 +64,7 @@ void R_LoadTGA ( const char *name, byte **pic, int *width, int *height)
 	//
 	// load the file
 	//
-	length = ri.FS_ReadFile ( ( char * ) name, &buffer.v);
+	length = ri.FS_ReadFile2 ( ( char * ) name, &buffer.v, flags );
 	if (!buffer.b || length < 0) {
 		return;
 	}
