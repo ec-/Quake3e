@@ -105,8 +105,14 @@ Capture PrintScreen and Win* keys
 */
 void WIN_EnableHook( void  ) 
 {
-	if ( !WinHook )
-	{
+	// Skip the hook if debugger is present, otherwise the hook stalls the entire message loop
+	// and waits for the entire hook timeout to pass, causing system-wide keyboard input stalling
+	// whenever the process is suspended with a debugger.
+	if ( IsDebuggerPresent() ) {
+		return;
+	}
+
+	if ( !WinHook ) {
 		WinHook = SetWindowsHookEx( WH_KEYBOARD_LL, WinKeyHook, g_wv.hInstance, 0 );
 	}
 }
