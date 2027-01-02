@@ -352,6 +352,12 @@ jobs:
         cc: [clang]
         btype: [Release, Debug]
         include:
+          - arch: x86_64
+            min_os: '10.13'
+
+          - arch: aarch64
+            min_os: '11.0'
+
           - btype: Release
             rule: release
 
@@ -372,11 +378,15 @@ jobs:
 
     - name: Build
       if: ${{ github.event_name != 'release' || matrix.btype != 'Debug' }} # skip Debug configuration in Release build
+      env:
+        MACOSX_DEPLOYMENT_TARGET: ${{ matrix.min_os }}
       run: |
         make ${{ matrix.rule }} -j$(sysctl -n hw.logicalcpu) ARCH=${{ matrix.arch }} CC=${{ matrix.cc }} USE_RENDERER_DLOPEN=1 USE_VULKAN=1
 
     - name: Package app bundle
       if: matrix.btype == 'Release'
+      env:
+        MACOSX_DEPLOYMENT_TARGET: ${{ matrix.min_os }}
       run: |
         ./make-macosx-app.sh release ${{ matrix.arch }}
         codesign --force --deep --sign - build/release-darwin-${{ matrix.arch }}/quake3e.app
@@ -391,9 +401,46 @@ jobs:
         if-no-files-found: error
         retention-days: 5
 
+  macos-universal2:
+    name: Release macOS universal2
+    needs: [macos-x86]
+    runs-on: macos-15
+    steps:
+
+    - uses: actions/checkout@v7
+
+    - name: Download macOS artifacts
+      uses: actions/download-artifact@v8
+      with:
+        pattern: macos-*
+        path: artifacts
+
+    - name: Package universal2 app bundle
+      env:
+        MACOSX_DEPLOYMENT_TARGET: '10.13'
+      run: |
+        for arch in x86_64 aarch64; do
+          mkdir -p "tmp-${arch}" "build/release-darwin-${arch}"
+          ditto -x -k "artifacts/macos-${arch}/quake3e-macos-${arch}.zip" "tmp-${arch}"
+          cp "tmp-${arch}/quake3e.app/Contents/MacOS/quake3e" "build/release-darwin-${arch}/quake3e.${arch}"
+          cp "tmp-${arch}/quake3e.app/Contents/MacOS/quake3e.ded" "build/release-darwin-${arch}/quake3e.ded.${arch}"
+          cp "tmp-${arch}/quake3e.app/Contents/MacOS"/quake3e_*_${arch}.dylib "build/release-darwin-${arch}/"
+        done
+        ./make-macosx-app.sh release
+        codesign --force --deep --sign - build/release-darwin-universal2/quake3e.app
+        mkdir -p bin
+        ditto -c -k --sequesterRsrc --keepParent build/release-darwin-universal2/quake3e.app bin/quake3e-macos-universal2.zip
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: macos-universal2
+        path: bin
+        if-no-files-found: error
+        retention-days: 5
+
   create-testing:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    needs: [windows-msys32, windows-msvc, ubuntu-x86, ubuntu-arm64, macos-x86]
+    needs: [windows-msys32, windows-msvc, ubuntu-x86, ubuntu-arm64, macos-x86, macos-universal2]
 
     permissions:
       contents: write
@@ -412,8 +459,9 @@ jobs:
           7z a -r quake3e-windows-mingw-x86.zip    ./windows-mingw-x86/*
           7z a -r quake3e-windows-mingw-x86_64.zip ./windows-mingw-x86_64/*
           7z a -r quake3e-windows-msvc-arm64.zip   ./windows-msvc-arm64/*
-          cp ./macos-x86_64/quake3e-macos-x86_64.zip   quake3e-macos-x86_64.zip
-          cp ./macos-aarch64/quake3e-macos-aarch64.zip quake3e-macos-aarch64.zip
+          cp ./macos-x86_64/quake3e-macos-x86_64.zip         quake3e-macos-x86_64.zip
+          cp ./macos-aarch64/quake3e-macos-aarch64.zip       quake3e-macos-aarch64.zip
+          cp ./macos-universal2/quake3e-macos-universal2.zip quake3e-macos-universal2.zip
 #         7z a -r quake3e-linux-aarch64.zip        ./linux-aarch64/*
 #         7z a -r quake3e-linux-armv7.zip          ./linux-armv7/*
 #         7z a -r quake3e-windows-msvc-x86.zip     ./windows-msvc-x86/*
@@ -431,7 +479,7 @@ jobs:
 
   update-release:
     if: ${{ github.event_name == 'release' }}
-    needs: [windows-msys32, windows-msvc, ubuntu-x86, ubuntu-arm, macos-x86]
+    needs: [windows-msys32, windows-msvc, ubuntu-x86, ubuntu-arm, macos-x86, macos-universal2]
 
     permissions:
       contents: write
@@ -470,6 +518,9 @@ jobs:
 
           - artifact_dir: macos-aarch64
             artifact_name: quake3e-macos-aarch64.zip
+
+          - artifact_dir: macos-universal2
+            artifact_name: quake3e-macos-universal2.zip
 
     steps:
       - name: Download Artifacts
