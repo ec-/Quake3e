@@ -63,69 +63,6 @@ if [ ! -f Makefile ]; then
 	exit 1
 fi
 
-# symlinkArch() creates a symlink with the architecture suffix.
-# meant for universal binaries, but also handles the way this script generates
-# application bundles for a single architecture as well.
-function symlinkArch()
-{
-    EXT="dylib"
-    SEP="${3}"
-    SRCFILE="${1}"
-    DSTFILE="${2}${SEP}"
-    DSTPATH="${4}"
-
-    if [ ! -e "${DSTPATH}/${SRCFILE}.${EXT}" ]; then
-        echo "**** ERROR: missing ${SRCFILE}.${EXT} from ${MACOS}"
-        exit 1
-    fi
-
-    if [ ! -d "${DSTPATH}" ]; then
-        echo "**** ERROR: path not found ${DSTPATH}"
-        exit 1
-    fi
-
-    pushd "${DSTPATH}" > /dev/null
-
-    IS32=`file "${SRCFILE}.${EXT}" | grep "i386"`
-    IS64=`file "${SRCFILE}.${EXT}" | grep "x86_64"`
-    ISPPC=`file "${SRCFILE}.${EXT}" | grep "ppc"`
-    ISARM=`file "${SRCFILE}.${EXT}" | grep "aarch64"`
-
-    if [ "${IS32}" != "" ]; then
-        if [ ! -L "${DSTFILE}x86.${EXT}" ]; then
-            ln -s "${SRCFILE}.${EXT}" "${DSTFILE}x86.${EXT}"
-        fi
-    elif [ -L "${DSTFILE}x86.${EXT}" ]; then
-        rm "${DSTFILE}x86.${EXT}"
-    fi
-
-    if [ "${IS64}" != "" ]; then
-        if [ ! -L "${DSTFILE}x86_64.${EXT}" ]; then
-            ln -s "${SRCFILE}.${EXT}" "${DSTFILE}x86_64.${EXT}"
-        fi
-    elif [ -L "${DSTFILE}x86_64.${EXT}" ]; then
-        rm "${DSTFILE}x86_64.${EXT}"
-    fi
-
-    if [ "${ISPPC}" != "" ]; then
-        if [ ! -L "${DSTFILE}ppc.${EXT}" ]; then
-            ln -s "${SRCFILE}.${EXT}" "${DSTFILE}ppc.${EXT}"
-        fi
-    elif [ -L "${DSTFILE}ppc.${EXT}" ]; then
-        rm "${DSTFILE}ppc.${EXT}"
-    fi
-
-    if [ "${ISARM}" != "" ]; then
-        if [ ! -L "${DSTFILE}aarch64.${EXT}" ]; then
-            ln -s "${SRCFILE}.${EXT}" "${DSTFILE}aarch64.${EXT}"
-        fi
-    elif [ -L "${DSTFILE}aarch64.${EXT}" ]; then
-        rm "${DSTFILE}aarch64.${EXT}"
-    fi
-
-    popd > /dev/null
-}
-
 SEARCH_ARCHS="																	\
 	x86																			\
 	x86_64																		\
@@ -160,7 +97,7 @@ DEDICATED_NAME="quake3e.ded"
 
 ICNSDIR="code/unix"
 ICNS="quake3_flat.icns"
-PKGINFO="APPLQ3E"
+PKGINFO="APPL????"
 
 OBJROOT="build"
 #BUILT_PRODUCTS_DIR="${OBJROOT}/${TARGET_NAME}-darwin-${CURRENT_ARCH}"
@@ -330,3 +267,8 @@ for ARCH in ${VALID_ARCHS}; do
 		fi
 	done
 done
+
+# ad-hoc sign the bundle so it launches cleanly on Apple Silicon and after lipo
+if command -v codesign > /dev/null 2>&1; then
+	codesign --force --deep --sign - "${BUILT_PRODUCTS_DIR}/${WRAPPER_NAME}" || exit 1
+fi
