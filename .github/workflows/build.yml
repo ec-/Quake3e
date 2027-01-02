@@ -366,12 +366,6 @@ jobs:
 
     steps:
 
-    - name: Trust taps
-      run: brew trust aws/tap azure/bicep
-
-    - name: Install tools
-      run: brew install coreutils sdl2 # pkg-config
-
     - uses: actions/checkout@v7
       with:
         submodules: recursive
