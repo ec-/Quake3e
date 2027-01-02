@@ -490,6 +490,17 @@ static void Console_Key( int key ) {
 		return;
 	}
 
+	// ctrl-shift-c = copy current input line (or last console line if empty)
+	if ( tolower( key ) == 'c' && keys[K_CTRL].down && keys[K_SHIFT].down ) {
+		extern void Con_CopyLines( int numLines );
+		if ( g_consoleField.buffer[0] != '\0' ) {
+			Sys_SetClipboardData( g_consoleField.buffer );
+		} else {
+			Con_CopyLines( 1 );
+		}
+		return;
+	}
+
 	// pass to the normal editline routine
 	Field_KeyDownEvent( &g_consoleField, key );
 }
