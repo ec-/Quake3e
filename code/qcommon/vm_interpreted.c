@@ -155,9 +155,11 @@ locals from sp
 ==============
 */
 int VM_CallInterpreted2( vm_t *vm, int nargs, int32_t *args ) {
-	int32_t	stack[MAX_OPSTACK_SIZE];
-	int32_t	*opStack, *opStackTop;
+	// opStack is checked after every jump and code without a jump moves it by less than PROC_OPSTACK_SIZE
+	int32_t	stack[PROC_OPSTACK_SIZE + MAX_OPSTACK_SIZE + PROC_OPSTACK_SIZE];
+	int32_t	*opStack, *opStackBase, *opStackTop;
 	int32_t	programStack;
+	int32_t	programStackTop;
 	int32_t	stackOnEntry;
 	byte	*image;
 	int32_t	v1, v0;
@@ -182,10 +184,13 @@ int VM_CallInterpreted2( vm_t *vm, int nargs, int32_t *args ) {
 	// leave a free spot at start of stack so
 	// that as long as opStack is valid, opStack-1 will
 	// not corrupt anything
-	opStack = &stack[1];
-	opStackTop = stack + ARRAY_LEN( stack ) - 1;
+	Com_Memset( stack, 0, sizeof( stack ) );
+	opStackBase = stack + PROC_OPSTACK_SIZE;
+	opStack = opStackBase + 1;
+	opStackTop = opStackBase + MAX_OPSTACK_SIZE - 1;
 
 	programStack -= (MAX_VMMAIN_CALL_ARGS + 2) * sizeof( int32_t );
+	programStackTop = programStack;
 	img = (int*)&image[ programStack ];
 	for ( i = 0; i < nargs; i++ ) {
 		img[ i + 2 ] = args[ i ];
@@ -199,6 +204,10 @@ int VM_CallInterpreted2( vm_t *vm, int nargs, int32_t *args ) {
 	// grabs the -1 program counter
 
 	while ( 1 ) {
+
+		if ( opStack < opStackBase || opStack > opStackTop ) {
+			Com_Error( ERR_DROP, "VM opStack out of range" );
+		}
 
 		r0.i = opStack[0];
 		r1.i = opStack[-1];
@@ -233,6 +242,9 @@ nextInstruction2:
 		case OP_LEAVE:
 			// remove our stack frame
 			programStack += v0;
+			if ( programStack > programStackTop ) {
+				Com_Error( ERR_DROP, "VM programStack underflow" );
+			}
 
 			// grab the saved program counter
 			v1 = *(int32_t *)&image[ programStack ];
@@ -450,7 +462,7 @@ nextInstruction2:
 
 		case OP_ARG:
 			// single byte offset from programStack
-			*(int32_t *)&image[ ( v0 + programStack ) /*& ( dataMask & ~3 ) */ ] = r0.i;
+			*(int32_t *)&image[ ( v0 + programStack ) & dataMask ] = r0.i;
 			opStack--;
 			break;
 
@@ -583,11 +595,11 @@ nextInstruction2:
 			ci++;
 			opStack++;
 			r1.i = r0.i;
-			r0.i = *opStack = *(int32_t *)&image[ v0 + programStack ];
+			r0.i = *opStack = *(int32_t *)&image[ ( v0 + programStack ) & dataMask ];
 			goto nextInstruction2;
 
 		case MOP_LOCAL_LOAD4_CONST:
-			r1.i = opStack[1] = *(int32_t *)&image[ v0 + programStack ];
+			r1.i = opStack[1] = *(int32_t *)&image[ ( v0 + programStack ) & dataMask ];
 			r0.i = opStack[2] = (ci+1)->value;
 			opStack += 2;
 			ci += 2;
@@ -603,7 +615,7 @@ nextInstruction2:
 		case MOP_LOCAL_LOCAL_LOAD4:
 			r1.i = opStack[1] = v0 + programStack;
 			r0.i /*= opStack[2]*/ = ci->value + programStack;
-			r0.i = opStack[2] = *(int32_t *)&image[ r0.i /*& dataMask*/ ];
+			r0.i = opStack[2] = *(int32_t *)&image[ r0.i & dataMask ];
 			opStack += 2;
 			ci += 2;
 			goto nextInstruction2;
@@ -613,8 +625,8 @@ nextInstruction2:
 done:
 	//vm->currentlyInterpreting = qfalse;
 
-	if ( opStack != &stack[2] ) {
-		Com_Error( ERR_DROP, "Interpreter error: opStack = %ld", (long int) (opStack - stack) );
+	if ( opStack != opStackBase + 2 ) {
+		Com_Error( ERR_DROP, "Interpreter error: opStack = %ld", (long int) (opStack - opStackBase) );
 	}
 
 	vm->programStack = stackOnEntry;

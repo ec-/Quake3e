@@ -1687,6 +1687,18 @@ __noJTS:
 }
 
 
+// qtrue if the instructions leave the opStack balanced
+static qboolean VM_IsBalanced( const instruction_t *buf, int count ) {
+	int i, opStack = 0;
+
+	for ( i = 0; i < count; i++ ) {
+		opStack += ops[ buf[i].op ].stack;
+	}
+
+	return ( opStack == 0 ) ? qtrue : qfalse;
+}
+
+
 /*
 =================
 VM_ReplaceInstructions
@@ -1724,7 +1736,7 @@ void VM_ReplaceInstructions( vm_t *vm, instruction_t *buf ) {
 		} else
 		if ( vm->crc32sum == 0x051D4668 && vm->instructionCount == 267812 && vm->exactDataLength == 38064376 ) {
 			ip = buf + 235;
-			if ( ip->value == 70943 ) {
+			if ( ip->value == 70943 && VM_IsBalanced( ip, 8 ) ) {
 				VM_IgnoreInstructions( ip, 8 );
 			}
 		}
@@ -1751,7 +1763,7 @@ void VM_ReplaceInstructions( vm_t *vm, instruction_t *buf ) {
 		// fix defrag-1.91.25 demo UI - masked Q_strupr() calls for directories and filenames
 		if ( vm->crc32sum == 0x6E51985F && vm->instructionCount == 125942 && vm->exactDataLength == 1334788 ) {
 			ip = buf + 60150;
-			if ( ip[0].op == OP_LOCAL && ip[0].value == 28 && ip[1].op == OP_LOAD4 && ip[2].op == OP_ARG && ip[3].value == 124325 ) {
+			if ( ip[0].op == OP_LOCAL && ip[0].value == 28 && ip[1].op == OP_LOAD4 && ip[2].op == OP_ARG && ip[3].value == 124325 && VM_IsBalanced( ip, 6 ) && VM_IsBalanced( buf + 60438, 6 ) ) {
 				VM_IgnoreInstructions( ip, 6 );
 				ip = buf + 60438;
 				VM_IgnoreInstructions( ip, 6 );
