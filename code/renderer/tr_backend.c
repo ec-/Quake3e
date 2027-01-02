@@ -1540,19 +1540,25 @@ static const void *RB_SwapBuffers( const void *data ) {
 #endif
 		if ( backEnd.screenshotMask & SCREENSHOT_TGA && backEnd.screenshotTGA[0] ) {
 			RB_TakeScreenshot( 0, 0, gls.captureWidth, gls.captureHeight, backEnd.screenshotTGA );
-			if ( !backEnd.screenShotTGAsilent ) {
+			if ( !backEnd.silent.screenShotTGA ) {
 				ri.Printf( PRINT_ALL, "Wrote %s\n", backEnd.screenshotTGA );
+			}
+		}
+		if ( backEnd.screenshotMask & SCREENSHOT_TGA_LEVELSHOT && backEnd.screenshotTGALevelshot[0] ) {
+			RB_TakeLevelshot( 0, 0, gls.captureWidth, gls.captureHeight, backEnd.screenshotTGALevelshot );
+			if ( !backEnd.silent.screenShotTGALevelshot ) {
+				ri.Printf( PRINT_ALL, "Wrote %s\n", backEnd.screenshotTGALevelshot );
 			}
 		}
 		if ( backEnd.screenshotMask & SCREENSHOT_JPG && backEnd.screenshotJPG[0] ) {
 			RB_TakeScreenshotJPEG( 0, 0, gls.captureWidth, gls.captureHeight, backEnd.screenshotJPG );
-			if ( !backEnd.screenShotJPGsilent ) {
+			if ( !backEnd.silent.screenShotJPG ) {
 				ri.Printf( PRINT_ALL, "Wrote %s\n", backEnd.screenshotJPG );
 			}
 		}
 		if ( backEnd.screenshotMask & SCREENSHOT_BMP && ( backEnd.screenshotBMP[0] || ( backEnd.screenshotMask & SCREENSHOT_BMP_CLIPBOARD ) ) ) {
 			RB_TakeScreenshotBMP( 0, 0, gls.captureWidth, gls.captureHeight, backEnd.screenshotBMP, backEnd.screenshotMask & SCREENSHOT_BMP_CLIPBOARD );
-			if ( !backEnd.screenShotBMPsilent ) {
+			if ( !backEnd.silent.screenShotBMP ) {
 				ri.Printf( PRINT_ALL, "Wrote %s\n", backEnd.screenshotBMP );
 			}
 		}

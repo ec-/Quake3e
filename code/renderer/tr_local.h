@@ -1043,7 +1043,8 @@ enum {
 	SCREENSHOT_JPG = 1<<1,
 	SCREENSHOT_BMP = 1<<2,
 	SCREENSHOT_BMP_CLIPBOARD = 1<<3,
-	SCREENSHOT_AVI = 1<<4 // take video frame
+	SCREENSHOT_TGA_LEVELSHOT = 1<<4,
+	SCREENSHOT_AVI = 1<<5 // take video frame
 };
 
 // all state modified by the back end is separated
@@ -1063,13 +1064,17 @@ typedef struct {
 	qboolean	doneSurfaces;   // done any 3d surfaces already
 	trRefEntity_t	entity2D;	// currentEntity will point at this when doing 2D rendering
 
-	int		screenshotMask;		// tga | jpg | bmp
+	int		screenshotMask;		// tga | jpg | bmp | ...
 	char	screenshotTGA[ MAX_OSPATH ];
 	char	screenshotJPG[ MAX_OSPATH ];
 	char	screenshotBMP[ MAX_OSPATH ];
-	qboolean screenShotTGAsilent;
-	qboolean screenShotJPGsilent;
-	qboolean screenShotBMPsilent;
+	char	screenshotTGALevelshot[ MAX_QPATH ];
+	struct { 
+		qboolean screenShotTGA;
+		qboolean screenShotJPG;
+		qboolean screenShotBMP;
+		qboolean screenShotTGALevelshot;
+	} silent;
 	videoFrameCommand_t	vcmd;	// avi capture
 	
 	qboolean throttle;
@@ -1906,6 +1911,7 @@ extern	backEndData_t	*backEndData;
 
 void RB_ExecuteRenderCommands( const void *data );
 void RB_TakeScreenshot( int x, int y, int width, int height, const char *fileName );
+void RB_TakeLevelshot( int xoff, int yoff, int width, int height, const char *fileName );
 void RB_TakeScreenshotJPEG( int x, int y, int width, int height, const char *fileName );
 void RB_TakeScreenshotBMP( int x, int y, int width, int height, const char *fileName, int clipboard );
 
